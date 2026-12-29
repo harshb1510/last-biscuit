@@ -53,9 +53,15 @@ export class RoomManager {
     return { room, player };
   }
 
-  join(code: string, profile: Profile, socketId: string) {
+  /** The room with this code, for people who aren't in it yet. */
+  find(code: string): Room {
     const room = this.#rooms.get(code);
     if (!room) throw new PlayerError(`There's no room ${code}. Check the code with your host.`);
+    return room;
+  }
+
+  join(code: string, profile: Profile, socketId: string) {
+    const room = this.find(code);
     if (room.players.length >= MAX_PLAYERS) throw new PlayerError("This room is full.");
 
     const wanted = profile.name.toLowerCase();

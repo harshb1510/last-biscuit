@@ -6,7 +6,7 @@ import type { ClientToServerEvents, ServerToClientEvents } from "../../../shared
  * never open a second connection. With no URL it connects to the origin that
  * served the page, which is right in dev (through Vite) and in production.
  *
- * It connects from useConnection, once the listeners are attached, so the
+ * It connects from useRoom or useScreen, once the listeners are attached, so the
  * first message can't be missed.
  */
 export const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({

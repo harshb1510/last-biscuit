@@ -189,6 +189,8 @@ export interface ClientToServerEvents {
   /** Take back an existing seat after a refresh or a dropped connection. */
   "room:resume": (session: Session, ack: Ack<Session>) => void;
   "room:leave": (ack: Ack<null>) => void;
+  /** Follow a room on a big screen, without joining it. */
+  "screen:watch": (code: string, ack: Ack<null>) => void;
   "host:kick": (playerId: string, ack: Ack<null>) => void;
   "host:start": (mode: GameMode, ack: Ack<null>) => void;
   /** Stops whatever is being played and brings everyone back to the lobby. */
@@ -211,6 +213,8 @@ export interface ServerToClientEvents {
   "room:ended": (reason: EndReason) => void;
   /** This player's view of their table, or null if they aren't at one. */
   "table:state": (table: TableState | null) => void;
+  /** Big screens only: a view of one table with nobody's hand in it. */
+  "screen:table": (table: TableState) => void;
   /** The server measures the round trip itself. The phone only answers. */
   "net:ping": (ack: () => void) => void;
 }

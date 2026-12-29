@@ -215,3 +215,31 @@ test("only the host can reset, which clears every table", async () => {
   await Promise.all([tableGone, cleared]);
   unwrap(await host!.client.emitWithAck("host:start", "game"));
 });
+
+test("a big screen follows the room and its tables, but never sees a hand", async () => {
+  const host = phone();
+  const { roomCode: code, playerId } = unwrap(await host.emitWithAck("room:create", asha));
+  unwrap(await phone().emitWithAck("room:join", { code, profile: ravi }));
+
+  const screen = phone();
+  expect(await screen.emitWithAck("screen:watch", "ZZZZ")).toMatchObject({ ok: false });
+  const views: TableState[] = [];
+  screen.on("screen:table", (table) => views.push(table));
+  const seen = stateWhere(screen, (room) => room.tables.length === 1);
+  unwrap(await screen.emitWithAck("screen:watch", code.toLowerCase()));
+  unwrap(await host.emitWithAck("host:start", "game"));
+  await seen;
+
+  // One opened mid-game catches up straight away.
+  const late = phone();
+  const caughtUp = new Promise<TableState>((resolve) => late.once("screen:table", resolve));
+  unwrap(await late.emitWithAck("screen:watch", code));
+  views.push(await caughtUp);
+  expect(views).toHaveLength(2);
+  for (const { hand, playableIds, drawnId, players } of views) {
+    expect({ hand, playableIds, drawnId }).toEqual({ hand: [], playableIds: [], drawnId: null });
+    expect(players.map(({ id }) => id)).toContain(playerId);
+  }
+  // Watching isn't playing.
+  expect(await screen.emitWithAck("table:draw")).toMatchObject({ ok: false });
+});

@@ -3,13 +3,13 @@ import {
   type Biscuit,
   FLAVOURS,
   type Flavour,
-  type TableEvent,
   type TablePlayer,
   type TableState,
   type TournamentState,
   TURN_MS,
 } from "../../../shared/events.ts";
 import { ACTIONS, describe, FLAVOUR_STYLE, isAction } from "../biscuits.ts";
+import { commentary, nameIn } from "../commentary.ts";
 import { BiscuitIcon } from "../components/BiscuitIcon.tsx";
 import { Button } from "../components/Button.tsx";
 import { EndGameButton } from "../components/EndGameButton.tsx";
@@ -273,38 +273,4 @@ function tournamentProgress(tournament: TournamentState | null, table: TableStat
 function seatedAfterMe(players: TablePlayer[], myId: string) {
   const mine = players.findIndex(({ id }) => id === myId);
   return [...players.slice(mine + 1), ...players.slice(0, Math.max(mine, 0))];
-}
-
-function nameIn(players: TablePlayer[], id: string) {
-  return players.find((player) => player.id === id)?.name ?? "Someone";
-}
-
-function commentary(event: TableEvent, players: TablePlayer[], myId: string): string {
-  const who = (id: string) => (id === myId ? "You" : nameIn(players, id));
-  const whom = (id: string) => (id === myId ? "you" : nameIn(players, id));
-
-  switch (event.type) {
-    case "start":
-      return "Match the flavour or the number.";
-    case "draw":
-      return `${who(event.playerId)} took a biscuit.`;
-    case "call":
-      return `${who(event.playerId)} called “Last biscuit!”`;
-    case "catch":
-      return `${who(event.playerId)} caught ${whom(event.targetId)}. That's 2 more biscuits.`;
-    case "leave":
-      return `${event.name} left the table.`;
-    case "duel":
-      return event.loserIds.length === 1
-        ? `${who(event.loserIds[0]!)} lost the duel and took 2.`
-        : "Nobody tapped, so both took one.";
-    case "play": {
-      const player = who(event.playerId);
-      const target = event.targetId && whom(event.targetId);
-      if (event.biscuit.face === "skip") return `${player} skipped ${target}.`;
-      if (event.biscuit.face === "plus2") return `${player} gave ${target} 2 more biscuits.`;
-      if (event.biscuit.face === "reverse") return `${player} stirred the tea. Play goes the other way.`;
-      return `${player} played ${describe(event.biscuit)}.`;
-    }
-  }
 }

@@ -93,6 +93,14 @@ export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart
             Start a tournament
           </Button>
         )}
+        {iAmHost && (
+          <p className="text-center">
+            Got a TV? Open{" "}
+            <a href={`/screen/${room.code}`} target="_blank" className="font-bold break-all underline underline-offset-4">
+              {window.location.host}/screen/{room.code}
+            </a>
+          </p>
+        )}
         <Button variant="secondary" disabled={!connected} onClick={onLeave}>
           Leave room
         </Button>

@@ -7,12 +7,12 @@ import {
   type Session,
 } from "../../../shared/events.ts";
 import { PlayerError } from "../PlayerError.ts";
-import type { Player, Room, RoomManager } from "../rooms/RoomManager.ts";
+import { type Player, type Room, type RoomManager, toRoomState } from "../rooms/RoomManager.ts";
 import type { TableRunner } from "../tables/TableRunner.ts";
 import type { TableService } from "../tables/TableService.ts";
 import type { TournamentService } from "../tables/TournamentService.ts";
 import type { GameServer, GameSocket } from "./server.ts";
-import { parseJoin, parseMove, parseProfile, parseSession, parseTap } from "./validate.ts";
+import { parseCode, parseJoin, parseMove, parseProfile, parseSession, parseTap } from "./validate.ts";
 
 export interface Services {
   io: GameServer;
@@ -24,6 +24,9 @@ export interface Services {
   /** Sends the room to everyone in it. */
   broadcast: (room: Room) => void;
 }
+
+/** The Socket.IO channel for a room's big screens. Phones never get these views. */
+export const screensOf = (room: Room) => `${room.code}:screens`;
 
 /** Translates socket events into game calls, and the results back into events. */
 export function registerRoomHandlers(socket: GameSocket, services: Services) {
@@ -79,6 +82,17 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
       const { code, profile } = parseJoin(request);
       const { room, player } = rooms.join(code, profile, socket.id);
       return takeSeat(room, player);
+    });
+  });
+
+  socket.on("screen:watch", (code, ack) => {
+    reply(ack, () => {
+      requireNoSeat();
+      const room = rooms.find(parseCode(code));
+      socket.join([room.code, screensOf(room)]);
+      socket.emit("room:state", toRoomState(room));
+      for (const table of tables.publicViews(room)) socket.emit("screen:table", table);
+      return null;
     });
   });
 

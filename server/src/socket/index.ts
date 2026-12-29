@@ -2,7 +2,7 @@ import { type Room, type RoomManager, toRoomState } from "../rooms/RoomManager.t
 import { TableService } from "../tables/TableService.ts";
 import { TournamentService } from "../tables/TournamentService.ts";
 import { LatencyTracker } from "./latency.ts";
-import { registerRoomHandlers } from "./roomHandlers.ts";
+import { registerRoomHandlers, screensOf } from "./roomHandlers.ts";
 import type { GameServer } from "./server.ts";
 
 export interface Timings {
@@ -22,6 +22,7 @@ export function registerSockets(io: GameServer, rooms: RoomManager, timings: Tim
   const tables = new TableService({
     roundTrip: (socketId) => latency.roundTrip(socketId),
     sendTable: (socketId, table) => io.to(socketId).emit("table:state", table),
+    showTable: (room, table) => io.to(screensOf(room)).emit("screen:table", table),
     roomChanged: broadcast,
   });
   const tournaments = new TournamentService({ tables, roomChanged: broadcast, ...timings });

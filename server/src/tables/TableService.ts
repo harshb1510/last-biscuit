@@ -7,6 +7,8 @@ type OnWin = (tableId: string, winnerId: string) => void;
 interface Hooks {
   roundTrip: (socketId: string) => number;
   sendTable: (socketId: string, table: TableState | null) => void;
+  /** Shows a table on the room's big screens. */
+  showTable: (room: Room, table: TableState) => void;
   roomChanged: (room: Room) => void;
 }
 
@@ -41,6 +43,7 @@ export class TableService {
           const socketId = socketOf(playerId);
           if (socketId) this.#hooks.sendTable(socketId, table.viewFor(playerId));
         }
+        this.#hooks.showTable(room, table.publicView());
         if (table.winnerId) this.#finish(room, table, table.winnerId, onWin);
       },
     });
@@ -68,6 +71,10 @@ export class TableService {
 
   stateFor(room: Room, playerId: string): TableState | null {
     return this.tableOf(room, playerId)?.viewFor(playerId) ?? null;
+  }
+
+  publicViews(room: Room): TableState[] {
+    return room.tables.flatMap(({ id }) => this.#runners.get(id)?.publicView() ?? []);
   }
 
   connectionChanged(room: Room, playerId: string) {

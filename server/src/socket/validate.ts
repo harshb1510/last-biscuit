@@ -36,11 +36,13 @@ export function parseProfile(value: unknown): Profile {
 
 export function parseJoin(value: unknown): { code: string; profile: Profile } {
   const { code, profile } = fields(value);
-  const cleanCode = typeof code === "string" ? code.trim().toUpperCase() : "";
-  if (cleanCode.length !== CODE_LENGTH) {
-    throw new PlayerError(`Room codes have ${CODE_LENGTH} letters.`);
-  }
-  return { code: cleanCode, profile: parseProfile(profile) };
+  return { code: parseCode(code), profile: parseProfile(profile) };
+}
+
+export function parseCode(value: unknown): string {
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (code.length !== CODE_LENGTH) throw new PlayerError(`Room codes have ${CODE_LENGTH} letters.`);
+  return code;
 }
 
 export function parseSession(value: unknown): Session {

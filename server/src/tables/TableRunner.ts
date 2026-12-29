@@ -125,6 +125,11 @@ export class TableRunner {
     };
   }
 
+  /** For big screens. No player has an empty id, so the hand is always empty. */
+  publicView(): TableState {
+    return this.viewFor("");
+  }
+
   /** Every change to the game comes through here, so the timers always match it. */
   #apply(next: rules.Game) {
     const before = this.#game;

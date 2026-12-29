@@ -19,27 +19,27 @@ export function TournamentBoard({ tournament, players, myId }: Props) {
   };
 
   return (
-    <section className="flex flex-col gap-5">
+    <section className="@container flex flex-col gap-5">
       {champion && (
         <div className="text-center">
-          <p className="text-7xl">{champion.avatar}</p>
-          <h2 className="text-3xl font-black">
+          <p className="text-7xl @3xl:text-9xl">{champion.avatar}</p>
+          <h2 className="text-3xl font-black @3xl:text-6xl">
             {championId === myId ? "You're the champion!" : `${champion.name} is the champion!`}
           </h2>
         </div>
       )}
-      {betweenRounds && <p className="text-center text-lg font-bold">Next round in a moment…</p>}
+      {betweenRounds && <p className="text-center text-lg font-bold @3xl:text-4xl">Next round in a moment…</p>}
       {rounds
         .map((tables, index) => (
           <div key={index}>
-            <h2 className="text-xl font-black">{tables.length === 1 ? "Final" : `Round ${index + 1}`}</h2>
-            <ul className="mt-2 grid grid-cols-2 gap-3">
+            <h2 className="text-xl font-black @3xl:text-4xl">{tables.length === 1 ? "Final" : `Round ${index + 1}`}</h2>
+            <ul className="mt-2 grid grid-cols-2 gap-3 @3xl:grid-cols-4 @3xl:text-2xl">
               {tables.map(({ id, playerIds, winnerId }) => (
                 <li
                   key={id}
                   className={`rounded-2xl border-2 border-ink bg-white p-3 ${tables.length === 1 ? "col-span-2" : ""}`}
                 >
-                  <p className="text-sm">{winnerId ? "Finished" : "Playing now"}</p>
+                  <p className="text-sm @3xl:text-xl">{winnerId ? "Finished" : "Playing now"}</p>
                   <ul>
                     {playerIds.map((playerId) => (
                       <li
