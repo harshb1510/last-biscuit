@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { EndReason, Profile, Result, RoomState, Session } from "../../../shared/events.ts";
+import type {
+  DuelState,
+  EndReason,
+  Profile,
+  Result,
+  RoomState,
+  Session,
+} from "../../../shared/events.ts";
 import { loadSession, saveSession } from "../storage.ts";
 import { codeFromUrl, showCodeInUrl } from "./joinLink.ts";
 import { socket } from "./socket.ts";
@@ -22,6 +29,7 @@ function initialSession(): Session | null {
 export function useRoom() {
   const [connected, setConnected] = useState(socket.connected);
   const [room, setRoom] = useState<RoomState | null>(null);
+  const [duel, setDuel] = useState<DuelState | null>(null);
   const [session, setSession] = useState(initialSession);
   const [message, setMessage] = useState("");
 
@@ -41,6 +49,7 @@ export function useRoom() {
     sessionRef.current = null;
     setSession(null);
     setRoom(null);
+    setDuel(null);
     showCodeInUrl(null);
     setMessage(why);
   };
@@ -71,10 +80,16 @@ export function useRoom() {
       exit(END_MESSAGES[reason]);
     };
 
+    // After a reconnect, null means the duel ended while we were away. A
+    // result already on screen stays until the player closes it.
+    const onDuel = (next: DuelState | null) =>
+      setDuel((shown) => next ?? (shown?.phase.name === "finished" ? shown : null));
+
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("room:state", setRoom);
     socket.on("room:ended", onEnded);
+    socket.on("duel:state", onDuel);
     socket.connect();
 
     // Only the listeners are removed: the socket itself outlives components.
@@ -83,6 +98,7 @@ export function useRoom() {
       socket.off("disconnect", onDisconnect);
       socket.off("room:state", setRoom);
       socket.off("room:ended", onEnded);
+      socket.off("duel:state", onDuel);
     };
   }, []);
 
@@ -104,6 +120,7 @@ export function useRoom() {
   return {
     connected,
     room,
+    duel,
     session,
     message,
 
@@ -123,6 +140,15 @@ export function useRoom() {
     },
     async kick(playerId: string) {
       await send(request().emitWithAck("host:kick", playerId));
+    },
+    async start() {
+      await send(request().emitWithAck("host:start"));
+    },
+    tap(round: number, sawGo: boolean) {
+      if (duel) socket.emit("duel:tap", { duelId: duel.id, round, sawGo });
+    },
+    closeDuel() {
+      setDuel(null);
     },
   };
 }

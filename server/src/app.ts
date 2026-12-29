@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import express from "express";
 import { RoomManager } from "./rooms/RoomManager.ts";
-import { registerRoomHandlers } from "./socket/roomHandlers.ts";
+import { registerSockets } from "./socket/index.ts";
 import { createSocketServer } from "./socket/server.ts";
 
 const CLIENT_DIST = path.resolve(import.meta.dirname, "../../client/dist");
@@ -33,7 +33,7 @@ export function createGameServer() {
   const httpServer = createServer(app);
   const io = createSocketServer(httpServer);
   const rooms = new RoomManager();
-  io.on("connection", (socket) => registerRoomHandlers(io, socket, rooms));
+  registerSockets(io, rooms);
 
   // unref: this timer alone shouldn't keep the process running.
   setInterval(() => rooms.sweep(), SWEEP_EVERY_MS).unref();

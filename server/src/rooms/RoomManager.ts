@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { CODE_LENGTH, type Profile, type RoomState } from "../../../shared/events.ts";
+import { CODE_LENGTH, type MatchSummary, type Profile, type RoomState } from "../../../shared/events.ts";
 
 /** Consonants only: no O/0 or I/1 mix-ups, and no accidental words. */
 const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
@@ -19,6 +19,7 @@ export interface Room {
   code: string;
   hostId: string;
   players: Player[];
+  matches: MatchSummary[];
   /** When the last connected player dropped, or null if anyone is here. */
   emptySince: number | null;
 }
@@ -36,6 +37,7 @@ export class RoomManager {
       code: this.#unusedCode(),
       hostId: player.id,
       players: [player],
+      matches: [],
       emptySince: null,
     };
     this.#rooms.set(room.code, room);
@@ -131,6 +133,7 @@ export function toRoomState(room: Room): RoomState {
   return {
     code: room.code,
     hostId: room.hostId,
+    matches: room.matches,
     players: room.players.map(({ id, name, avatar, socketId }) => ({
       id,
       name,

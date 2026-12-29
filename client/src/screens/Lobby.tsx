@@ -8,10 +8,15 @@ interface Props {
   message: string;
   onKick: (playerId: string) => void;
   onLeave: () => void;
+  onStart: () => void;
 }
 
-export function Lobby({ room, myId, connected, message, onKick, onLeave }: Props) {
+export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart }: Props) {
   const iAmHost = room.hostId === myId;
+  const host = room.players.find((player) => player.id === room.hostId);
+  const playing = room.matches.length > 0;
+  const enoughPlayers = room.players.filter((player) => player.connected).length >= 2;
+  const nameOf = (id: string) => room.players.find((player) => player.id === id)?.name ?? "Someone";
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -52,10 +57,23 @@ export function Lobby({ room, myId, connected, message, onKick, onLeave }: Props
         </ul>
       </section>
 
+      {room.matches.map(({ id, playerIds, points }) => (
+        <p key={id} className="text-center text-lg">
+          Playing now: <b>{nameOf(playerIds[0])}</b> {points[0]}–{points[1]} <b>{nameOf(playerIds[1])}</b>
+        </p>
+      ))}
+
       <footer className="mt-auto flex flex-col gap-3">
         <p role="status" className="min-h-6 text-center font-bold text-chai-dark">
           {connected ? message : "Connection lost. Reconnecting…"}
         </p>
+        {iAmHost ? (
+          <Button disabled={!connected || playing || !enoughPlayers} onClick={onStart}>
+            {enoughPlayers ? "Start a duel" : "Waiting for another player"}
+          </Button>
+        ) : (
+          !playing && <p className="text-center text-lg">{host?.name} will start the game.</p>
+        )}
         <Button variant="secondary" disabled={!connected} onClick={onLeave}>
           Leave room
         </Button>

@@ -12,3 +12,7 @@ import type { ClientToServerEvents, ServerToClientEvents } from "../../../shared
 export const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
   autoConnect: false,
 });
+
+// Lets the server measure this phone's delay. Answered here, outside React,
+// so rendering can't slow the reply down.
+socket.on("net:ping", (ack) => ack());

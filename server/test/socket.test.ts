@@ -3,6 +3,7 @@ import { io as connect, type Socket } from "socket.io-client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type {
   ClientToServerEvents,
+  DuelState,
   Result,
   RoomState,
   ServerToClientEvents,
@@ -87,4 +88,37 @@ test("malformed input is refused without crashing the server", async () => {
     expect(await client.emitWithAck("room:create", junk as never)).toMatchObject({ ok: false });
   }
   expect(await client.emitWithAck("room:create", asha)).toMatchObject({ ok: true });
+});
+
+function duelWhere(client: Client, matches: (duel: DuelState) => boolean) {
+  return new Promise<DuelState>((resolve) => {
+    client.on("duel:state", (duel) => {
+      if (duel && matches(duel)) resolve(duel);
+    });
+  });
+}
+
+test("a duel reaches both phones, survives a refresh and ends when a player leaves", async () => {
+  const host = phone();
+  const guest = phone();
+  const { roomCode } = unwrap(await host.emitWithAck("room:create", asha));
+  const session = unwrap(await guest.emitWithAck("room:join", { code: roomCode, profile: ravi }));
+  expect(await guest.emitWithAck("host:start")).toMatchObject({ ok: false });
+
+  const hostSees = duelWhere(host, () => true);
+  const guestSees = duelWhere(guest, () => true);
+  unwrap(await host.emitWithAck("host:start"));
+  const duel = await hostSees;
+  expect(await guestSees).toEqual(duel);
+  expect(JSON.stringify(duel)).not.toContain(session.token);
+
+  guest.disconnect();
+  const back = phone();
+  const restored = duelWhere(back, ({ id }) => id === duel.id);
+  unwrap(await back.emitWithAck("room:resume", session));
+  await restored;
+
+  const finished = duelWhere(host, ({ phase }) => phase.name === "finished");
+  unwrap(await back.emitWithAck("room:leave"));
+  expect((await finished).phase).toMatchObject({ reason: "forfeit", winnerId: duel.players[0].id });
 });

@@ -4,6 +4,7 @@ import {
   NAME_MAX_LENGTH,
   type Profile,
   type Session,
+  type Tap,
 } from "../../../shared/events.ts";
 import { RoomError } from "../rooms/RoomManager.ts";
 
@@ -46,4 +47,11 @@ export function parseSession(value: unknown): Session {
     throw new RoomError("You're no longer in that room.");
   }
   return { roomCode, playerId, token };
+}
+
+/** Taps get no reply, so a malformed one is simply ignored. */
+export function parseTap(value: unknown): Tap | null {
+  const { duelId, round, sawGo } = fields(value);
+  if (typeof duelId !== "string" || typeof round !== "number") return null;
+  return { duelId, round, sawGo: sawGo === true };
 }

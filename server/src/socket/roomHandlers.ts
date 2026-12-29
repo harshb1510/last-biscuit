@@ -1,10 +1,21 @@
 import type { Result, Session } from "../../../shared/events.ts";
-import { type Player, type Room, RoomError, type RoomManager, toRoomState } from "../rooms/RoomManager.ts";
+import type { DuelService } from "../duels/DuelService.ts";
+import { type Player, type Room, RoomError, type RoomManager } from "../rooms/RoomManager.ts";
 import type { GameServer, GameSocket } from "./server.ts";
-import { parseJoin, parseProfile, parseSession } from "./validate.ts";
+import { parseJoin, parseProfile, parseSession, parseTap } from "./validate.ts";
 
-/** Translates socket events into RoomManager calls, and the results back into events. */
-export function registerRoomHandlers(io: GameServer, socket: GameSocket, rooms: RoomManager) {
+export interface Services {
+  io: GameServer;
+  rooms: RoomManager;
+  duels: DuelService;
+  /** Sends the room to everyone in it. */
+  broadcast: (room: Room) => void;
+}
+
+/** Translates socket events into game calls, and the results back into events. */
+export function registerRoomHandlers(socket: GameSocket, services: Services) {
+  const { io, rooms, duels, broadcast } = services;
+
   /** Looked up fresh each time, so a kicked or replaced connection has no power left. */
   const currentSeat = () => {
     const seat = socket.data.seat;
@@ -19,10 +30,6 @@ export function registerRoomHandlers(io: GameServer, socket: GameSocket, rooms: 
 
   const requireNoSeat = () => {
     if (currentSeat()) throw new RoomError("You're already in a room.");
-  };
-
-  const broadcast = (room: Room) => {
-    io.to(room.code).emit("room:state", toRoomState(room));
   };
 
   /** Ties this connection to a seat and tells the room. */
@@ -62,7 +69,9 @@ export function registerRoomHandlers(io: GameServer, socket: GameSocket, rooms: 
       const { roomCode, playerId, token } = parseSession(session);
       const { room, player, replacedSocketId } = rooms.resume(roomCode, playerId, token, socket.id);
       if (replacedSocketId) endSeat(replacedSocketId, room, "replaced");
-      return takeSeat(room, player);
+      const seat = takeSeat(room, player);
+      socket.emit("duel:state", duels.stateFor(room, player.id));
+      return seat;
     });
   });
 
@@ -70,6 +79,7 @@ export function registerRoomHandlers(io: GameServer, socket: GameSocket, rooms: 
     reply(ack, () => {
       const { room, player } = requireSeat();
       rooms.leave(room, player.id);
+      duels.forfeit(room, player.id);
       socket.leave(room.code);
       broadcast(room);
       return null;
@@ -80,10 +90,31 @@ export function registerRoomHandlers(io: GameServer, socket: GameSocket, rooms: 
     reply(ack, () => {
       const { room, player } = requireSeat();
       const kicked = rooms.kick(room, player.id, playerId);
+      duels.forfeit(room, kicked.id);
       if (kicked.socketId) endSeat(kicked.socketId, room, "kicked");
       broadcast(room);
       return null;
     });
+  });
+
+  socket.on("host:start", (ack) => {
+    reply(ack, () => {
+      const { room, player } = requireSeat();
+      if (room.hostId !== player.id) throw new RoomError("Only the host can start.");
+      if (room.matches.length > 0) throw new RoomError("A duel is already running.");
+
+      const [first, second] = room.players.filter((p) => p.socketId);
+      if (!first || !second) throw new RoomError("You need two connected players.");
+      duels.start(room, first, second);
+      return null;
+    });
+  });
+
+  // No reply: the next duel:state is the answer.
+  socket.on("duel:tap", (value) => {
+    const seat = currentSeat();
+    const tap = parseTap(value);
+    if (seat && tap) duels.tap(seat.room, seat.player.id, tap);
   });
 
   socket.on("disconnect", () => {
