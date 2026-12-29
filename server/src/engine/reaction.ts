@@ -1,13 +1,16 @@
 import type { RoundReason } from "../../../shared/events.ts";
-import { otherSide, type Side } from "./score.ts";
 
 /**
- * The reaction round. Pure functions: the current time is always passed in.
+ * The reaction duel. Pure functions: the current time is always passed in.
  *
  * Fairness: the server sends "go" and stamps the moment. A tap comes back
  * after one full round trip plus the player's real reaction time, so we
  * subtract that player's round trip. All times are the server's own clock.
  */
+
+/** Which of the two duellists: an index into every [first, second] pair. */
+export type Side = 0 | 1;
+export const otherSide = (side: Side): Side => (side === 0 ? 1 : 0);
 
 /** The most delay we forgive. It also caps what faking a slow connection can gain. */
 export const MAX_ALLOWANCE_MS = 150;

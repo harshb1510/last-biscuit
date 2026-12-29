@@ -1,4 +1,4 @@
-import type { RoomState } from "../../../shared/events.ts";
+import { MAX_TABLE, MIN_TABLE, type RoomState } from "../../../shared/events.ts";
 import { Button } from "../components/Button.tsx";
 
 interface Props {
@@ -14,9 +14,8 @@ interface Props {
 export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart }: Props) {
   const iAmHost = room.hostId === myId;
   const host = room.players.find((player) => player.id === room.hostId);
-  const playing = room.matches.length > 0;
-  const enoughPlayers = room.players.filter((player) => player.connected).length >= 2;
-  const nameOf = (id: string) => room.players.find((player) => player.id === id)?.name ?? "Someone";
+  const playing = room.tables.length > 0;
+  const here = room.players.filter((player) => player.connected).length;
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -39,6 +38,9 @@ export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart
                   {player.id === myId && " (you)"}
                 </p>
                 {player.id === room.hostId && <p className="text-sm">Host</p>}
+                {player.wins > 0 && (
+                  <p className="text-sm">{player.wins === 1 ? "1 win" : `${player.wins} wins`}</p>
+                )}
                 {!player.connected && <p className="text-sm font-bold text-chai-dark">Offline</p>}
               </div>
               {iAmHost && player.id !== myId && (
@@ -57,22 +59,18 @@ export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart
         </ul>
       </section>
 
-      {room.matches.map(({ id, playerIds, points }) => (
-        <p key={id} className="text-center text-lg">
-          Playing now: <b>{nameOf(playerIds[0])}</b> {points[0]}–{points[1]} <b>{nameOf(playerIds[1])}</b>
-        </p>
-      ))}
-
       <footer className="mt-auto flex flex-col gap-3">
         <p role="status" className="min-h-6 text-center font-bold text-chai-dark">
           {connected ? message : "Connection lost. Reconnecting…"}
         </p>
         {iAmHost ? (
-          <Button disabled={!connected || playing || !enoughPlayers} onClick={onStart}>
-            {enoughPlayers ? "Start a duel" : "Waiting for another player"}
+          <Button disabled={!connected || playing || here < MIN_TABLE || here > MAX_TABLE} onClick={onStart}>
+            {startLabel(here, playing)}
           </Button>
         ) : (
-          !playing && <p className="text-center text-lg">{host?.name} will start the game.</p>
+          <p className="text-center text-lg">
+            {playing ? "A game is on. You'll be in the next one." : `${host?.name} will start the game.`}
+          </p>
         )}
         <Button variant="secondary" disabled={!connected} onClick={onLeave}>
           Leave room
@@ -80,4 +78,11 @@ export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart
       </footer>
     </div>
   );
+}
+
+function startLabel(here: number, playing: boolean) {
+  if (playing) return "Game in progress";
+  if (here < MIN_TABLE) return "Waiting for another player";
+  if (here > MAX_TABLE) return `One table seats up to ${MAX_TABLE}`;
+  return "Start the game";
 }

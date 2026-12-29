@@ -3,10 +3,10 @@ import { io as connect, type Socket } from "socket.io-client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type {
   ClientToServerEvents,
-  DuelState,
   Result,
   RoomState,
   ServerToClientEvents,
+  TableState,
 } from "../../shared/events.ts";
 import { createGameServer } from "../src/app.ts";
 
@@ -90,35 +90,58 @@ test("malformed input is refused without crashing the server", async () => {
   expect(await client.emitWithAck("room:create", asha)).toMatchObject({ ok: true });
 });
 
-function duelWhere(client: Client, matches: (duel: DuelState) => boolean) {
-  return new Promise<DuelState>((resolve) => {
-    client.on("duel:state", (duel) => {
-      if (duel && matches(duel)) resolve(duel);
+function tableWhere(client: Client, matches: (table: TableState) => boolean) {
+  return new Promise<TableState>((resolve) => {
+    client.on("table:state", (table) => {
+      if (table && matches(table)) resolve(table);
     });
   });
 }
 
-test("a duel reaches both phones, survives a refresh and ends when a player leaves", async () => {
+test("a game reaches both phones, hides hands, survives a refresh and ends when a player leaves", async () => {
   const host = phone();
   const guest = phone();
-  const { roomCode } = unwrap(await host.emitWithAck("room:create", asha));
+  const { roomCode, playerId } = unwrap(await host.emitWithAck("room:create", asha));
   const session = unwrap(await guest.emitWithAck("room:join", { code: roomCode, profile: ravi }));
   expect(await guest.emitWithAck("host:start")).toMatchObject({ ok: false });
 
-  const hostSees = duelWhere(host, () => true);
-  const guestSees = duelWhere(guest, () => true);
+  const hostSees = tableWhere(host, () => true);
+  const guestSees = tableWhere(guest, () => true);
   unwrap(await host.emitWithAck("host:start"));
-  const duel = await hostSees;
-  expect(await guestSees).toEqual(duel);
-  expect(JSON.stringify(duel)).not.toContain(session.token);
+  const hostView = await hostSees;
+  const guestView = await guestSees;
+
+  // Nothing sent to the host mentions any biscuit the guest holds.
+  const { hand, ...rest } = hostView;
+  expect(hand).toHaveLength(5);
+  expect(JSON.stringify(rest)).not.toContain('"hand"');
+  expect(rest.players.every((player) => player.count === 5)).toBe(true);
+  expect(hand.some(({ id }) => guestView.hand.some((theirs) => theirs.id === id))).toBe(false);
+  expect(JSON.stringify(hostView)).not.toContain(session.token);
 
   guest.disconnect();
   const back = phone();
-  const restored = duelWhere(back, ({ id }) => id === duel.id);
+  const restored = tableWhere(back, () => true);
   unwrap(await back.emitWithAck("room:resume", session));
-  await restored;
+  expect((await restored).hand).toEqual(guestView.hand);
 
-  const finished = duelWhere(host, ({ phase }) => phase.name === "finished");
+  const finished = tableWhere(host, (table) => table.winnerId !== null);
+  const counted = stateWhere(host, (room) => room.players[0]?.wins === 1 && room.tables.length === 0);
   unwrap(await back.emitWithAck("room:leave"));
-  expect((await finished).phase).toMatchObject({ reason: "forfeit", winnerId: duel.players[0].id });
+  expect((await finished).winnerId).toBe(playerId);
+  await counted;
+});
+
+test("an illegal move is refused with a reason", async () => {
+  const host = phone();
+  const guest = phone();
+  const { roomCode } = unwrap(await host.emitWithAck("room:create", asha));
+  unwrap(await guest.emitWithAck("room:join", { code: roomCode, profile: ravi }));
+  const hostSees = tableWhere(host, () => true);
+  unwrap(await host.emitWithAck("host:start"));
+  const { turnId, players } = await hostSees;
+
+  const waiting = turnId === players[0]!.id ? guest : host;
+  expect(await waiting.emitWithAck("table:draw")).toEqual({ ok: false, error: "It's not your turn." });
+  expect(await waiting.emitWithAck("table:play", null as never)).toMatchObject({ ok: false });
 });

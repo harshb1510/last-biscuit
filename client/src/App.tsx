@@ -1,25 +1,15 @@
 import { useRoom } from "./net/useRoom.ts";
-import { Duel } from "./screens/Duel.tsx";
 import { Home } from "./screens/Home.tsx";
 import { Lobby } from "./screens/Lobby.tsx";
+import { Table } from "./screens/Table.tsx";
 
 export function App() {
   const game = useRoom();
-  const { connected, room, duel, session, message } = game;
+  const { connected, room, table, session, message } = game;
 
-  // A duel takes over the whole screen, so it sits outside the page layout.
-  if (session && duel) {
-    return (
-      <Duel
-        // A new duel gets a fresh screen, with no memory of taps in the last one.
-        key={duel.id}
-        duel={duel}
-        myId={session.playerId}
-        connected={connected}
-        onTap={game.tap}
-        onClose={game.closeDuel}
-      />
-    );
+  // A game takes over the whole screen, so it sits outside the page layout.
+  if (session && table) {
+    return <Table key={table.id} table={table} myId={session.playerId} game={game} />;
   }
 
   let screen = (

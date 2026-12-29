@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type {
-  DuelState,
   EndReason,
+  Move,
   Profile,
   Result,
   RoomState,
   Session,
+  TableState,
 } from "../../../shared/events.ts";
 import { loadSession, saveSession } from "../storage.ts";
 import { codeFromUrl, showCodeInUrl } from "./joinLink.ts";
@@ -25,11 +26,13 @@ function initialSession(): Session | null {
   return linkCode && session?.roomCode !== linkCode ? null : session;
 }
 
+export type GameActions = ReturnType<typeof useRoom>;
+
 /** Everything the screens need to know about the room, and the actions they can take. */
 export function useRoom() {
   const [connected, setConnected] = useState(socket.connected);
   const [room, setRoom] = useState<RoomState | null>(null);
-  const [duel, setDuel] = useState<DuelState | null>(null);
+  const [table, setTable] = useState<TableState | null>(null);
   const [session, setSession] = useState(initialSession);
   const [message, setMessage] = useState("");
 
@@ -49,7 +52,7 @@ export function useRoom() {
     sessionRef.current = null;
     setSession(null);
     setRoom(null);
-    setDuel(null);
+    setTable(null);
     showCodeInUrl(null);
     setMessage(why);
   };
@@ -80,16 +83,18 @@ export function useRoom() {
       exit(END_MESSAGES[reason]);
     };
 
-    // After a reconnect, null means the duel ended while we were away. A
+    // After a reconnect, null means the game ended while we were away. A
     // result already on screen stays until the player closes it.
-    const onDuel = (next: DuelState | null) =>
-      setDuel((shown) => next ?? (shown?.phase.name === "finished" ? shown : null));
+    const onTable = (next: TableState | null) => {
+      setTable((shown) => next ?? (shown?.winnerId ? shown : null));
+      setMessage("");
+    };
 
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("room:state", setRoom);
     socket.on("room:ended", onEnded);
-    socket.on("duel:state", onDuel);
+    socket.on("table:state", onTable);
     socket.connect();
 
     // Only the listeners are removed: the socket itself outlives components.
@@ -98,7 +103,7 @@ export function useRoom() {
       socket.off("disconnect", onDisconnect);
       socket.off("room:state", setRoom);
       socket.off("room:ended", onEnded);
-      socket.off("duel:state", onDuel);
+      socket.off("table:state", onTable);
     };
   }, []);
 
@@ -120,7 +125,7 @@ export function useRoom() {
   return {
     connected,
     room,
-    duel,
+    table,
     session,
     message,
 
@@ -144,11 +149,26 @@ export function useRoom() {
     async start() {
       await send(request().emitWithAck("host:start"));
     },
-    tap(round: number, sawGo: boolean) {
-      if (duel) socket.emit("duel:tap", { duelId: duel.id, round, sawGo });
+    async play(move: Move) {
+      await send(request().emitWithAck("table:play", move));
     },
-    closeDuel() {
-      setDuel(null);
+    async draw() {
+      await send(request().emitWithAck("table:draw"));
+    },
+    async keep() {
+      await send(request().emitWithAck("table:keep"));
+    },
+    async call() {
+      await send(request().emitWithAck("table:call"));
+    },
+    async catchOut(playerId: string) {
+      await send(request().emitWithAck("table:catch", playerId));
+    },
+    tap(duelId: string, sawGo: boolean) {
+      socket.emit("duel:tap", { duelId, sawGo });
+    },
+    closeTable() {
+      setTable(null);
     },
   };
 }

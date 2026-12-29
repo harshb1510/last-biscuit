@@ -7,6 +7,19 @@
   --color-chai: #e08a45;
   --color-chai-dark: #9a4312;
   --color-go: #3ecf74;
+  --color-ginger: #f0a43c;
+  --color-cocoa: #a9785a;
+  --color-berry: #f08aa0;
+  --color-mint: #74cfa2;
+  --animate-drain: drain linear forwards;
+  @keyframes drain {
+    from {
+      transform: scaleX(var(--drain-from));
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
   --font-sans: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
 }
 

@@ -1,20 +1,22 @@
-import type { Result, Session } from "../../../shared/events.ts";
-import type { DuelService } from "../duels/DuelService.ts";
-import { type Player, type Room, RoomError, type RoomManager } from "../rooms/RoomManager.ts";
+import { MAX_TABLE, MIN_TABLE, type Result, type Session } from "../../../shared/events.ts";
+import { PlayerError } from "../PlayerError.ts";
+import type { Player, Room, RoomManager } from "../rooms/RoomManager.ts";
+import type { TableRunner } from "../tables/TableRunner.ts";
+import type { TableService } from "../tables/TableService.ts";
 import type { GameServer, GameSocket } from "./server.ts";
-import { parseJoin, parseProfile, parseSession, parseTap } from "./validate.ts";
+import { parseJoin, parseMove, parseProfile, parseSession, parseTap } from "./validate.ts";
 
 export interface Services {
   io: GameServer;
   rooms: RoomManager;
-  duels: DuelService;
+  tables: TableService;
   /** Sends the room to everyone in it. */
   broadcast: (room: Room) => void;
 }
 
 /** Translates socket events into game calls, and the results back into events. */
 export function registerRoomHandlers(socket: GameSocket, services: Services) {
-  const { io, rooms, duels, broadcast } = services;
+  const { io, rooms, tables, broadcast } = services;
 
   /** Looked up fresh each time, so a kicked or replaced connection has no power left. */
   const currentSeat = () => {
@@ -24,12 +26,12 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
 
   const requireSeat = () => {
     const seat = currentSeat();
-    if (!seat) throw new RoomError("You're not in a room.");
+    if (!seat) throw new PlayerError("You're not in a room.");
     return seat;
   };
 
   const requireNoSeat = () => {
-    if (currentSeat()) throw new RoomError("You're already in a room.");
+    if (currentSeat()) throw new PlayerError("You're already in a room.");
   };
 
   /** Ties this connection to a seat and tells the room. */
@@ -70,7 +72,8 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
       const { room, player, replacedSocketId } = rooms.resume(roomCode, playerId, token, socket.id);
       if (replacedSocketId) endSeat(replacedSocketId, room, "replaced");
       const seat = takeSeat(room, player);
-      socket.emit("duel:state", duels.stateFor(room, player.id));
+      tables.connectionChanged(room, player.id);
+      socket.emit("table:state", tables.stateFor(room, player.id));
       return seat;
     });
   });
@@ -79,7 +82,7 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
     reply(ack, () => {
       const { room, player } = requireSeat();
       rooms.leave(room, player.id);
-      duels.forfeit(room, player.id);
+      tables.leave(room, player.id);
       socket.leave(room.code);
       broadcast(room);
       return null;
@@ -90,7 +93,7 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
     reply(ack, () => {
       const { room, player } = requireSeat();
       const kicked = rooms.kick(room, player.id, playerId);
-      duels.forfeit(room, kicked.id);
+      tables.leave(room, kicked.id);
       if (kicked.socketId) endSeat(kicked.socketId, room, "kicked");
       broadcast(room);
       return null;
@@ -100,27 +103,46 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
   socket.on("host:start", (ack) => {
     reply(ack, () => {
       const { room, player } = requireSeat();
-      if (room.hostId !== player.id) throw new RoomError("Only the host can start.");
-      if (room.matches.length > 0) throw new RoomError("A duel is already running.");
+      if (room.hostId !== player.id) throw new PlayerError("Only the host can start.");
+      if (room.tables.length > 0) throw new PlayerError("A game is already running.");
 
-      const [first, second] = room.players.filter((p) => p.socketId);
-      if (!first || !second) throw new RoomError("You need two connected players.");
-      duels.start(room, first, second);
+      const ready = room.players.filter((p) => p.socketId);
+      if (ready.length < MIN_TABLE) throw new PlayerError("You need two connected players.");
+      if (ready.length > MAX_TABLE) throw new PlayerError(`One table seats up to ${MAX_TABLE}.`);
+      tables.start(room, ready);
       return null;
     });
   });
 
-  // No reply: the next duel:state is the answer.
+  /** For the moves a seated player makes at their table. */
+  const atTable = (ack: unknown, act: (table: TableRunner, playerId: string) => void) => {
+    reply(ack, () => {
+      const { room, player } = requireSeat();
+      const table = tables.tableOf(room, player.id);
+      if (!table) throw new PlayerError("You're not in a game.");
+      act(table, player.id);
+      return null;
+    });
+  };
+
+  socket.on("table:play", (move, ack) => atTable(ack, (table, me) => table.play(me, parseMove(move))));
+  socket.on("table:draw", (ack) => atTable(ack, (table, me) => table.draw(me)));
+  socket.on("table:keep", (ack) => atTable(ack, (table, me) => table.keep(me)));
+  socket.on("table:call", (ack) => atTable(ack, (table, me) => table.call(me)));
+  socket.on("table:catch", (playerId, ack) => atTable(ack, (table, me) => table.catch(me, playerId)));
+
+  // No reply: the next table:state is the answer.
   socket.on("duel:tap", (value) => {
     const seat = currentSeat();
     const tap = parseTap(value);
-    if (seat && tap) duels.tap(seat.room, seat.player.id, tap);
+    if (seat && tap) tables.tableOf(seat.room, seat.player.id)?.tap(seat.player.id, tap);
   });
 
   socket.on("disconnect", () => {
     const seat = currentSeat();
     if (!seat) return;
     rooms.disconnect(seat.room, seat.player);
+    tables.connectionChanged(seat.room, seat.player.id);
     broadcast(seat.room);
   });
 }
@@ -138,8 +160,8 @@ function reply<T>(ack: unknown, action: () => T) {
   try {
     result = { ok: true, data: action() };
   } catch (error) {
-    if (!(error instanceof RoomError)) console.error(error);
-    const message = error instanceof RoomError ? error.message : "Something went wrong. Try again.";
+    if (!(error instanceof PlayerError)) console.error(error);
+    const message = error instanceof PlayerError ? error.message : "Something went wrong. Try again.";
     result = { ok: false, error: message };
   }
   respond(result);

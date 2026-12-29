@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { CODE_LENGTH, type MatchSummary, type Profile, type RoomState } from "../../../shared/events.ts";
+import { CODE_LENGTH, type Profile, type RoomState, type TableSummary } from "../../../shared/events.ts";
+import { PlayerError } from "../PlayerError.ts";
 
 /** Consonants only: no O/0 or I/1 mix-ups, and no accidental words. */
 const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
@@ -12,6 +13,7 @@ export interface Player extends Profile {
   token: string;
   /** The connection currently holding this seat, or null while offline. */
   socketId: string | null;
+  wins: number;
 }
 
 /** Plain data with no sockets or timers inside, so it could be stored in Redis. */
@@ -19,13 +21,10 @@ export interface Room {
   code: string;
   hostId: string;
   players: Player[];
-  matches: MatchSummary[];
+  tables: TableSummary[];
   /** When the last connected player dropped, or null if anyone is here. */
   emptySince: number | null;
 }
-
-/** A refusal whose message is safe and useful to show to the player. */
-export class RoomError extends Error {}
 
 /** Owns every room on this server. Knows nothing about sockets beyond their ids. */
 export class RoomManager {
@@ -37,7 +36,7 @@ export class RoomManager {
       code: this.#unusedCode(),
       hostId: player.id,
       players: [player],
-      matches: [],
+      tables: [],
       emptySince: null,
     };
     this.#rooms.set(room.code, room);
@@ -46,12 +45,12 @@ export class RoomManager {
 
   join(code: string, profile: Profile, socketId: string) {
     const room = this.#rooms.get(code);
-    if (!room) throw new RoomError(`There's no room ${code}. Check the code with your host.`);
-    if (room.players.length >= MAX_PLAYERS) throw new RoomError("This room is full.");
+    if (!room) throw new PlayerError(`There's no room ${code}. Check the code with your host.`);
+    if (room.players.length >= MAX_PLAYERS) throw new PlayerError("This room is full.");
 
     const wanted = profile.name.toLowerCase();
     if (room.players.some((player) => player.name.toLowerCase() === wanted)) {
-      throw new RoomError(`Someone here is already called ${profile.name}. Try adding an initial.`);
+      throw new PlayerError(`Someone here is already called ${profile.name}. Try adding an initial.`);
     }
 
     const player = newPlayer(profile, socketId);
@@ -63,10 +62,10 @@ export class RoomManager {
   /** Gives a returning player their old seat, if they can prove it is theirs. */
   resume(code: string, playerId: string, token: string, socketId: string) {
     const room = this.#rooms.get(code);
-    if (!room) throw new RoomError("That room has closed.");
+    if (!room) throw new PlayerError("That room has closed.");
 
     const player = room.players.find((p) => p.id === playerId);
-    if (!player || player.token !== token) throw new RoomError("You're no longer in that room.");
+    if (!player || player.token !== token) throw new PlayerError("You're no longer in that room.");
 
     const replacedSocketId = player.socketId === socketId ? null : player.socketId;
     player.socketId = socketId;
@@ -95,11 +94,11 @@ export class RoomManager {
   }
 
   kick(room: Room, requestedBy: string, playerId: string): Player {
-    if (room.hostId !== requestedBy) throw new RoomError("Only the host can remove players.");
-    if (requestedBy === playerId) throw new RoomError("You can't remove yourself. Leave instead.");
+    if (room.hostId !== requestedBy) throw new PlayerError("Only the host can remove players.");
+    if (requestedBy === playerId) throw new PlayerError("You can't remove yourself. Leave instead.");
 
     const target = room.players.find((player) => player.id === playerId);
-    if (!target) throw new RoomError("That player has already left.");
+    if (!target) throw new PlayerError("That player has already left.");
     this.leave(room, playerId);
     return target;
   }
@@ -133,18 +132,19 @@ export function toRoomState(room: Room): RoomState {
   return {
     code: room.code,
     hostId: room.hostId,
-    matches: room.matches,
-    players: room.players.map(({ id, name, avatar, socketId }) => ({
+    tables: room.tables,
+    players: room.players.map(({ id, name, avatar, socketId, wins }) => ({
       id,
       name,
       avatar,
       connected: socketId !== null,
+      wins,
     })),
   };
 }
 
 function newPlayer(profile: Profile, socketId: string): Player {
-  return { ...profile, id: randomUUID(), token: randomUUID(), socketId };
+  return { ...profile, id: randomUUID(), token: randomUUID(), socketId, wins: 0 };
 }
 
 function markIfEmpty(room: Room) {

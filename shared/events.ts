@@ -20,28 +20,42 @@ export interface Profile {
 export interface PublicPlayer extends Profile {
   id: string;
   connected: boolean;
+  /** Games won since joining this room. */
+  wins: number;
 }
 
-/** A duel in progress, as shown to people who aren't playing in it. */
-export interface MatchSummary {
+export const FLAVOURS = ["ginger", "cocoa", "berry", "mint"] as const;
+export type Flavour = (typeof FLAVOURS)[number];
+
+/** What a biscuit does when played, apart from the plain numbers. */
+export type Action = "skip" | "reverse" | "plus2" | "duel" | "wild";
+export type Face = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | Action;
+
+export interface Biscuit {
+  id: number;
+  /** Null only for a wild, whose flavour is chosen when it's played. */
+  flavour: Flavour | null;
+  face: Face;
+}
+
+export const MIN_TABLE = 2;
+export const MAX_TABLE = 6;
+export const TURN_MS = 20_000;
+
+/** A game in progress, as shown to people who aren't at that table. */
+export interface TableSummary {
   id: string;
-  playerIds: [string, string];
-  points: [number, number];
+  playerIds: string[];
 }
 
 export interface RoomState {
   code: string;
   hostId: string;
   players: PublicPlayer[];
-  matches: MatchSummary[];
-}
-
-export interface DuelPlayer extends Profile {
-  id: string;
+  tables: TableSummary[];
 }
 
 export type RoundReason = "fastest" | "early" | "timeout";
-export type FinishReason = "points" | "coinflip" | "forfeit";
 
 export type DuelPhase =
   | { name: "intro" }
@@ -49,29 +63,79 @@ export type DuelPhase =
   | { name: "ready" }
   | { name: "go" }
   | {
-      name: "roundOver";
+      name: "over";
       winnerId: string | null;
       reason: RoundReason;
-      /** Reaction times in ms, in the same order as `players`. */
+      /** Reaction times in ms, in the same order as `playerIds`. */
       times: [number | null, number | null];
-    }
-  | { name: "finished"; winnerId: string; reason: FinishReason };
+    };
 
-/** Everything a player's phone needs to draw their duel. */
 export interface DuelState {
   id: string;
-  players: [DuelPlayer, DuelPlayer];
-  points: [number, number];
-  round: number;
+  playerIds: [string, string];
   phase: DuelPhase;
+}
+
+/**
+ * Whether a player with one biscuit left has called it.
+ * due: must call now. overdue: anyone may catch them. none: nothing to call.
+ */
+export type CallStatus = "none" | "due" | "overdue" | "called";
+
+export interface TablePlayer extends Profile {
+  id: string;
+  /** How many biscuits they hold. Which ones is never sent to anyone else. */
+  count: number;
+  call: CallStatus;
+}
+
+/** The latest thing that happened, for the line of commentary. */
+export type TableEvent =
+  | { type: "start" }
+  | { type: "play"; playerId: string; biscuit: Biscuit; targetId: string | null }
+  | { type: "draw"; playerId: string }
+  | { type: "call"; playerId: string }
+  | { type: "catch"; playerId: string; targetId: string }
+  | { type: "duel"; loserIds: string[] }
+  | { type: "leave"; name: string };
+
+/** One player's view of the table. Each player is sent a different one. */
+export interface TableState {
+  id: string;
+  /** In seat order. */
+  players: TablePlayer[];
+  hand: Biscuit[];
+  /** Which of my biscuits I may play right now. Empty when it isn't my turn. */
+  playableIds: number[];
+  /** The biscuit I just drew and may still play, if any. */
+  drawnId: number | null;
+  top: Biscuit;
+  /** The flavour to match. Differs from `top` only after a wild. */
+  flavour: Flavour;
+  direction: 1 | -1;
+  turnId: string;
+  /** Goes up every turn, so phones can tell two turns apart. */
+  turnNumber: number;
+  /** Sent as a duration, because phone clocks can't be trusted to agree. */
+  turnMsLeft: number;
+  duel: DuelState | null;
+  event: TableEvent;
+  winnerId: string | null;
+}
+
+export interface Move {
+  biscuitId: number;
+  /** Required for a wild. */
+  flavour: Flavour | null;
+  /** Required for a duel. */
+  targetId: string | null;
 }
 
 export interface Tap {
   duelId: string;
-  round: number;
   /**
    * Whether the screen was green when tapped. Safe to believe, because the
-   * only thing a phone can achieve with it is to lose the round.
+   * only thing a phone can achieve with it is to lose the duel.
    */
   sawGo: boolean;
 }
@@ -102,6 +166,13 @@ export interface ClientToServerEvents {
   "room:leave": (ack: Ack<null>) => void;
   "host:kick": (playerId: string, ack: Ack<null>) => void;
   "host:start": (ack: Ack<null>) => void;
+  "table:play": (move: Move, ack: Ack<null>) => void;
+  "table:draw": (ack: Ack<null>) => void;
+  /** Keep the biscuit just drawn instead of playing it. */
+  "table:keep": (ack: Ack<null>) => void;
+  /** "Last biscuit!" */
+  "table:call": (ack: Ack<null>) => void;
+  "table:catch": (playerId: string, ack: Ack<null>) => void;
   "duel:tap": (tap: Tap) => void;
 }
 
@@ -111,8 +182,8 @@ export interface ServerToClientEvents {
   "room:state": (room: RoomState) => void;
   /** This phone no longer holds its seat. */
   "room:ended": (reason: EndReason) => void;
-  /** This player's duel, or null if they aren't in one. */
-  "duel:state": (duel: DuelState | null) => void;
+  /** This player's view of their table, or null if they aren't at one. */
+  "table:state": (table: TableState | null) => void;
   /** The server measures the round trip itself. The phone only answers. */
   "net:ping": (ack: () => void) => void;
 }

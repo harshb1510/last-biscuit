@@ -1,5 +1,5 @@
-import { DuelService } from "../duels/DuelService.ts";
 import { type Room, type RoomManager, toRoomState } from "../rooms/RoomManager.ts";
+import { TableService } from "../tables/TableService.ts";
 import { LatencyTracker } from "./latency.ts";
 import { registerRoomHandlers } from "./roomHandlers.ts";
 import type { GameServer } from "./server.ts";
@@ -12,14 +12,14 @@ export function registerSockets(io: GameServer, rooms: RoomManager) {
     io.to(room.code).emit("room:state", toRoomState(room));
   };
 
-  const duels = new DuelService({
+  const tables = new TableService({
     roundTrip: (socketId) => latency.roundTrip(socketId),
-    sendDuel: (socketId, duel) => io.to(socketId).emit("duel:state", duel),
+    sendTable: (socketId, table) => io.to(socketId).emit("table:state", table),
     roomChanged: broadcast,
   });
 
   io.on("connection", (socket) => {
     latency.track(socket);
-    registerRoomHandlers(socket, { io, rooms, duels, broadcast });
+    registerRoomHandlers(socket, { io, rooms, tables, broadcast });
   });
 }
