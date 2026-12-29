@@ -1,26 +1,27 @@
-import { GAME_NAME } from "../../shared/events.ts";
-import { useConnection } from "./net/useConnection.ts";
+import { useRoom } from "./net/useRoom.ts";
+import { Home } from "./screens/Home.tsx";
+import { Lobby } from "./screens/Lobby.tsx";
 
 export function App() {
-  const { connected, online, rttMs } = useConnection();
+  const { connected, room, session, message, create, join, leave, kick } = useRoom();
 
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-8 p-6">
-      <header>
-        <h1 className="text-5xl font-black tracking-tight">{GAME_NAME}</h1>
-        <p className="mt-3 text-lg">Quick duels for the tea break.</p>
-      </header>
-
-      <section aria-live="polite" className="rounded-2xl border-2 border-ink bg-white p-5">
-        <p className={`text-xl font-bold ${connected ? "text-leaf" : "text-chai"}`}>
-          {connected ? "Connected" : "Connecting…"}
-        </p>
-        {connected && (
-          <p className="mt-1 tabular-nums">
-            {online} online, {rttMs === null ? "measuring delay" : `${rttMs} ms round trip`}
-          </p>
-        )}
-      </section>
-    </main>
+  let screen = (
+    <Home connected={connected} message={message} onCreate={create} onJoin={join} />
   );
+  if (session && room) {
+    screen = (
+      <Lobby
+        room={room}
+        myId={session.playerId}
+        connected={connected}
+        message={message}
+        onKick={kick}
+        onLeave={leave}
+      />
+    );
+  } else if (session) {
+    screen = <p className="m-auto text-xl font-bold">Rejoining room {session.roomCode}…</p>;
+  }
+
+  return <main className="mx-auto flex min-h-dvh max-w-md flex-col p-6">{screen}</main>;
 }

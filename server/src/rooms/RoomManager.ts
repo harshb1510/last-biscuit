@@ -1,0 +1,149 @@
+import { randomInt, randomUUID } from "node:crypto";
+import { CODE_LENGTH, type Profile, type RoomState } from "../../../shared/events.ts";
+
+/** Consonants only: no O/0 or I/1 mix-ups, and no accidental words. */
+const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
+export const MAX_PLAYERS = 64;
+export const EMPTY_ROOM_TTL_MS = 10 * 60_000;
+
+export interface Player extends Profile {
+  id: string;
+  /** Secret. Must never be sent to anyone but this player. */
+  token: string;
+  /** The connection currently holding this seat, or null while offline. */
+  socketId: string | null;
+}
+
+/** Plain data with no sockets or timers inside, so it could be stored in Redis. */
+export interface Room {
+  code: string;
+  hostId: string;
+  players: Player[];
+  /** When the last connected player dropped, or null if anyone is here. */
+  emptySince: number | null;
+}
+
+/** A refusal whose message is safe and useful to show to the player. */
+export class RoomError extends Error {}
+
+/** Owns every room on this server. Knows nothing about sockets beyond their ids. */
+export class RoomManager {
+  readonly #rooms = new Map<string, Room>();
+
+  create(profile: Profile, socketId: string) {
+    const player = newPlayer(profile, socketId);
+    const room: Room = {
+      code: this.#unusedCode(),
+      hostId: player.id,
+      players: [player],
+      emptySince: null,
+    };
+    this.#rooms.set(room.code, room);
+    return { room, player };
+  }
+
+  join(code: string, profile: Profile, socketId: string) {
+    const room = this.#rooms.get(code);
+    if (!room) throw new RoomError(`There's no room ${code}. Check the code with your host.`);
+    if (room.players.length >= MAX_PLAYERS) throw new RoomError("This room is full.");
+
+    const wanted = profile.name.toLowerCase();
+    if (room.players.some((player) => player.name.toLowerCase() === wanted)) {
+      throw new RoomError(`Someone here is already called ${profile.name}. Try adding an initial.`);
+    }
+
+    const player = newPlayer(profile, socketId);
+    room.players.push(player);
+    room.emptySince = null;
+    return { room, player };
+  }
+
+  /** Gives a returning player their old seat, if they can prove it is theirs. */
+  resume(code: string, playerId: string, token: string, socketId: string) {
+    const room = this.#rooms.get(code);
+    if (!room) throw new RoomError("That room has closed.");
+
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player || player.token !== token) throw new RoomError("You're no longer in that room.");
+
+    const replacedSocketId = player.socketId === socketId ? null : player.socketId;
+    player.socketId = socketId;
+    room.emptySince = null;
+    return { room, player, replacedSocketId };
+  }
+
+  /** The seat this exact connection holds, or null if it lost it or never had one. */
+  seatOf(code: string, playerId: string, socketId: string) {
+    const room = this.#rooms.get(code);
+    const player = room?.players.find((p) => p.id === playerId);
+    return room && player?.socketId === socketId ? { room, player } : null;
+  }
+
+  /** Removes a player for good, handing over the host role if needed. */
+  leave(room: Room, playerId: string) {
+    room.players = room.players.filter((player) => player.id !== playerId);
+
+    const nextHost = room.players.find((player) => player.socketId) ?? room.players[0];
+    if (!nextHost) {
+      this.#rooms.delete(room.code);
+      return;
+    }
+    if (room.hostId === playerId) room.hostId = nextHost.id;
+    markIfEmpty(room);
+  }
+
+  kick(room: Room, requestedBy: string, playerId: string): Player {
+    if (room.hostId !== requestedBy) throw new RoomError("Only the host can remove players.");
+    if (requestedBy === playerId) throw new RoomError("You can't remove yourself. Leave instead.");
+
+    const target = room.players.find((player) => player.id === playerId);
+    if (!target) throw new RoomError("That player has already left.");
+    this.leave(room, playerId);
+    return target;
+  }
+
+  /** The connection dropped. The seat stays, so the player can resume it. */
+  disconnect(room: Room, player: Player) {
+    player.socketId = null;
+    markIfEmpty(room);
+  }
+
+  /** Forgets rooms that everyone has abandoned, so memory can't grow forever. */
+  sweep(now = Date.now()) {
+    for (const room of this.#rooms.values()) {
+      if (room.emptySince !== null && now - room.emptySince >= EMPTY_ROOM_TTL_MS) {
+        this.#rooms.delete(room.code);
+      }
+    }
+  }
+
+  #unusedCode(): string {
+    let code: string;
+    do {
+      code = Array.from({ length: CODE_LENGTH }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join("");
+    } while (this.#rooms.has(code));
+    return code;
+  }
+}
+
+/** The public view of a room. Fields are listed one by one so a token can't slip out. */
+export function toRoomState(room: Room): RoomState {
+  return {
+    code: room.code,
+    hostId: room.hostId,
+    players: room.players.map(({ id, name, avatar, socketId }) => ({
+      id,
+      name,
+      avatar,
+      connected: socketId !== null,
+    })),
+  };
+}
+
+function newPlayer(profile: Profile, socketId: string): Player {
+  return { ...profile, id: randomUUID(), token: randomUUID(), socketId };
+}
+
+function markIfEmpty(room: Room) {
+  if (room.players.every((player) => player.socketId === null)) room.emptySince = Date.now();
+}
