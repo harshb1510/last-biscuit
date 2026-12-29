@@ -42,7 +42,7 @@ export function Home({ connected, message, onCreate, onJoin }: Props) {
     <form onSubmit={handleJoin} className="flex flex-col gap-6">
       <header>
         <h1 className="text-5xl font-black tracking-tight">{GAME_NAME}</h1>
-        <p className="mt-2 text-lg">Quick duels for the tea break.</p>
+        <p className="mt-2 text-lg">Win the duel, win the last biscuit.</p>
       </header>
 
       <label className="font-bold">

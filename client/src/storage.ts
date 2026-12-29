@@ -1,7 +1,7 @@
 import { AVATARS, type Profile, type Session } from "../../shared/events.ts";
 
-const SESSION_KEY = "chaibreaker:session";
-const PROFILE_KEY = "chaibreaker:profile";
+const SESSION_KEY = "last-biscuit:session";
+const PROFILE_KEY = "last-biscuit:profile";
 
 function read<T>(key: string): T | null {
   try {

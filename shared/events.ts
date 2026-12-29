@@ -5,7 +5,7 @@
  * is a compile error everywhere it matters.
  */
 
-export const GAME_NAME = "Chaibreaker";
+export const GAME_NAME = "Last Biscuit";
 export const CODE_LENGTH = 4;
 export const NAME_MAX_LENGTH = 16;
 export const AVATARS = ["🐯", "🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐝", "🐢", "🦜", "🐨", "🦖"];
