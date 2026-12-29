@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import {
+  AVATARS,
   CODE_LENGTH,
   type Profile,
   type RoomState,
@@ -11,6 +12,7 @@ import { PlayerError } from "../PlayerError.ts";
 /** Consonants only: no O/0 or I/1 mix-ups, and no accidental words. */
 const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
 export const MAX_PLAYERS = 64;
+const BOT_NAMES = ["Rusk", "Wafer", "Scone", "Cookie", "Cracker", "Toast", "Crumpet"];
 export const EMPTY_ROOM_TTL_MS = 10 * 60_000;
 
 export interface Player extends Profile {
@@ -22,7 +24,12 @@ export interface Player extends Profile {
   /** When the connection dropped, or null while online. */
   offlineSince: number | null;
   wins: number;
+  /** Played by the server. A bot never has a connection. */
+  isBot: boolean;
 }
+
+/** Whether this player can take part right now. */
+export const isHere = (player: Player) => player.isBot || player.socketId !== null;
 
 /** Plain data with no sockets or timers inside, so it could be stored in Redis. */
 export interface Room {
@@ -75,13 +82,22 @@ export class RoomManager {
     return { room, player };
   }
 
+  addBot(room: Room) {
+    if (room.players.length >= MAX_PLAYERS) throw new PlayerError("This room is full.");
+    const taken = room.players.map(({ name }) => name.toLowerCase());
+    const name = BOT_NAMES.map((bot) => `${bot} (bot)`).find((bot) => !taken.includes(bot.toLowerCase()));
+    if (!name) throw new PlayerError("That's all the bots there are.");
+    const avatar = AVATARS.find((free) => room.players.every((p) => p.avatar !== free)) ?? AVATARS[0]!;
+    room.players.push({ ...newPlayer({ name, avatar }, null), isBot: true });
+  }
+
   /** Gives a returning player their old seat, if they can prove it is theirs. */
   resume(code: string, playerId: string, token: string, socketId: string) {
     const room = this.#rooms.get(code);
     if (!room) throw new PlayerError("That room has closed.");
 
     const player = room.players.find((p) => p.id === playerId);
-    if (!player || player.token !== token) throw new PlayerError("You're no longer in that room.");
+    if (!player || player.isBot || player.token !== token) throw new PlayerError("You're no longer in that room.");
 
     const replacedSocketId = player.socketId === socketId ? null : player.socketId;
     player.socketId = socketId;
@@ -101,7 +117,9 @@ export class RoomManager {
   leave(room: Room, playerId: string) {
     room.players = room.players.filter((player) => player.id !== playerId);
 
-    const nextHost = room.players.find((player) => player.socketId) ?? room.players[0];
+    // Bots can't host, and a room with nobody but bots has no purpose.
+    const people = room.players.filter((player) => !player.isBot);
+    const nextHost = people.find((player) => player.socketId) ?? people[0];
     if (!nextHost) {
       this.#rooms.delete(room.code);
       return;
@@ -159,18 +177,18 @@ export function toRoomState(room: Room): RoomState {
     hostId: room.hostId,
     tables: room.tables,
     tournament: room.tournament,
-    players: room.players.map(({ id, name, avatar, socketId, wins }) => ({
-      id,
-      name,
-      avatar,
-      connected: socketId !== null,
-      wins,
+    players: room.players.map((player) => ({
+      id: player.id,
+      name: player.name,
+      avatar: player.avatar,
+      connected: isHere(player),
+      wins: player.wins,
     })),
   };
 }
 
-function newPlayer(profile: Profile, socketId: string): Player {
-  return { ...profile, id: randomUUID(), token: randomUUID(), socketId, offlineSince: null, wins: 0 };
+function newPlayer(profile: Profile, socketId: string | null): Player {
+  return { ...profile, id: randomUUID(), token: randomUUID(), socketId, offlineSince: null, wins: 0, isBot: false };
 }
 
 function markIfEmpty(room: Room) {

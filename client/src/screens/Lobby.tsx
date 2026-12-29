@@ -17,11 +17,12 @@ interface Props {
   message: string;
   onKick: (playerId: string) => void;
   onLeave: () => void;
+  onAddBot: () => void;
   onStart: (mode: GameMode) => void;
   onReset: () => void;
 }
 
-export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart, onReset }: Props) {
+export function Lobby({ room, myId, connected, message, onKick, onLeave, onAddBot, onStart, onReset }: Props) {
   const iAmHost = room.hostId === myId;
   const host = room.players.find((player) => player.id === room.hostId);
   const playing = isPlaying(room);
@@ -69,6 +70,16 @@ export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart
             </li>
           ))}
         </ul>
+        {iAmHost && !playing && (
+          <button
+            type="button"
+            disabled={!connected}
+            onClick={onAddBot}
+            className="min-h-12 font-bold underline underline-offset-4 disabled:opacity-40"
+          >
+            Add a bot
+          </button>
+        )}
       </section>
 
       <footer className="mt-auto flex flex-col gap-3">
@@ -95,8 +106,8 @@ export function Lobby({ room, myId, connected, message, onKick, onLeave, onStart
         )}
         {iAmHost && (
           <p className="text-center">
-            Got a TV? Open{" "}
-            <a href={`/screen/${room.code}`} target="_blank" className="font-bold break-all underline underline-offset-4">
+            Got a TV? Open this on it:
+            <a href={`/screen/${room.code}`} target="_blank" className="block text-sm font-bold break-all underline underline-offset-4">
               {window.location.host}/screen/{room.code}
             </a>
           </p>

@@ -24,6 +24,7 @@ export function App() {
         message={message}
         onKick={game.kick}
         onLeave={game.leave}
+        onAddBot={game.addBot}
         onStart={game.start}
         onReset={game.reset}
       />

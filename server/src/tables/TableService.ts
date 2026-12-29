@@ -1,5 +1,6 @@
 import type { TableState } from "../../../shared/events.ts";
-import type { Player, Room } from "../rooms/RoomManager.ts";
+import { isHere, type Player, type Room } from "../rooms/RoomManager.ts";
+import { BotPlayer } from "./BotPlayer.ts";
 import { TableRunner } from "./TableRunner.ts";
 
 type OnWin = (tableId: string, winnerId: string) => void;
@@ -18,6 +19,7 @@ interface Hooks {
  */
 export class TableService {
   readonly #runners = new Map<string, TableRunner>();
+  readonly #bots = new Map<string, BotPlayer[]>();
   readonly #hooks: Hooks;
 
   constructor(hooks: Hooks) {
@@ -27,13 +29,16 @@ export class TableService {
   /** Returns the table's id. The caller tells the room, once it has set up everything. */
   start(room: Room, players: Player[], onWin?: OnWin): string {
     // Looked up every time: a reconnected player has a new socket.
-    const socketOf = (playerId: string) =>
-      room.players.find((player) => player.id === playerId)?.socketId ?? null;
+    const playerOf = (playerId: string) => room.players.find(({ id }) => id === playerId);
+    const socketOf = (playerId: string) => playerOf(playerId)?.socketId ?? null;
 
     // Copies only the public fields, so tokens never reach a table.
     const members = players.map(({ id, name, avatar }) => ({ id, name, avatar }));
     const runner = new TableRunner(members, {
-      isConnected: (playerId) => socketOf(playerId) !== null,
+      isConnected: (playerId) => {
+        const player = playerOf(playerId);
+        return player !== undefined && isHere(player);
+      },
       roundTrip: (playerId) => {
         const socketId = socketOf(playerId);
         return socketId ? this.#hooks.roundTrip(socketId) : 0;
@@ -44,11 +49,15 @@ export class TableService {
           if (socketId) this.#hooks.sendTable(socketId, table.viewFor(playerId));
         }
         this.#hooks.showTable(room, table.publicView());
+        for (const bot of bots) bot.update();
         if (table.winnerId) this.#finish(room, table, table.winnerId, onWin);
       },
     });
 
+    const bots = players.filter(({ isBot }) => isBot).map(({ id }) => new BotPlayer(id, runner));
+
     this.#runners.set(runner.id, runner);
+    this.#bots.set(runner.id, bots);
     room.tables.push({ id: runner.id, playerIds: runner.playerIds });
     runner.start();
     return runner.id;
@@ -58,7 +67,8 @@ export class TableService {
   stopAll(room: Room) {
     for (const table of room.tables) {
       this.#runners.get(table.id)?.stop();
-      this.#runners.delete(table.id);
+      this.#bots.get(table.id)?.forEach((bot) => bot.stop());
+      this.#forget(table.id);
     }
     room.tables = [];
     for (const { socketId } of room.players) if (socketId) this.#hooks.sendTable(socketId, null);
@@ -90,11 +100,16 @@ export class TableService {
   }
 
   #finish(room: Room, table: TableRunner, winnerId: string, onWin?: OnWin) {
-    this.#runners.delete(table.id);
+    this.#forget(table.id);
     room.tables = room.tables.filter(({ id }) => id !== table.id);
     const winner = room.players.find(({ id }) => id === winnerId);
     if (winner) winner.wins += 1;
     onWin?.(table.id, winnerId);
     this.#hooks.roomChanged(room);
+  }
+
+  #forget(tableId: string) {
+    this.#runners.delete(tableId);
+    this.#bots.delete(tableId);
   }
 }

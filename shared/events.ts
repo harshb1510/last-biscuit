@@ -192,6 +192,8 @@ export interface ClientToServerEvents {
   /** Follow a room on a big screen, without joining it. */
   "screen:watch": (code: string, ack: Ack<null>) => void;
   "host:kick": (playerId: string, ack: Ack<null>) => void;
+  /** Adds a computer player. Removed the same way as anyone else. */
+  "host:addBot": (ack: Ack<null>) => void;
   "host:start": (mode: GameMode, ack: Ack<null>) => void;
   /** Stops whatever is being played and brings everyone back to the lobby. */
   "host:reset": (ack: Ack<null>) => void;

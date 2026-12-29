@@ -147,6 +147,9 @@ export function useRoom() {
     async kick(playerId: string) {
       await send(request().emitWithAck("host:kick", playerId));
     },
+    async addBot() {
+      await send(request().emitWithAck("host:addBot"));
+    },
     async start(mode: GameMode) {
       await send(request().emitWithAck("host:start", mode));
     },

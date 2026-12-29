@@ -24,7 +24,7 @@ Down to one biscuit? Tap **Last biscuit!** quickly, or someone can catch you and
 - **Tournament (4–64 players):** everyone is split into tables. Each table's winner goes through, until one final table decides the champion.
 - **Big screen:** open `/screen/CODE` on a TV to show the live tables and the champion.
 
-**Trying it alone?** Use separate browsers or private windows, because tabs in one browser share a player.
+**Trying it alone?** Create a room and tap **Add a bot**. One is enough for a game, and three or more also unlock a tournament.
 
 ## How it works
 
@@ -51,6 +51,7 @@ flowchart LR
 - **The server decides everything.** Phones only send requests such as "play this biscuit". Each player is sent their own biscuits and only a count of everyone else's, so looking at the network traffic reveals nothing.
 - **Fair duels on uneven connections.** The server times each tap on its own clock, then subtracts that player's measured network delay, up to 150 ms. **The trade-off:** someone faking a slow connection could gain up to 150 ms, while anyone with a real delay above that is still at a disadvantage. For an office game I think that's a good balance.
 - **Phones lock and Wi-Fi drops.** A refresh or a dropped connection gives you back the same seat and biscuits. While you're away your turns are short, and after 60 seconds you forfeit that game but stay in the room. If the host disappears, someone else takes over.
+- **Bots play by the same rules.** A bot gets the same view as a person in its seat and makes its moves through the same code, so it can't peek. It hesitates, and sometimes forgets to call its last biscuit.
 - **Nobody waits long.** Turns last 20 seconds at most and games 8 minutes. If time runs out, the fewest biscuits wins.
 - **One small service.** A single Node process serves both the page and the sockets: one URL and one deploy. The server runs TypeScript directly, with no build step.
 - **No accounts or database.** For a break-time game, joining quickly matters more than keeping history.
@@ -68,7 +69,7 @@ To go further:
 ## Trade-offs, and what I'd do with more time
 
 - Rooms live in memory, so **a restart or deploy ends any games in progress**.
-- Next I'd add practice bots, sound and vibration, a rematch button, and saved results for an office leaderboard.
+- Next I'd add sound and vibration, a rematch button, and saved results for an office leaderboard.
 - I'd also run a proper load test and add basic monitoring.
 
 ## Run it locally

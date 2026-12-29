@@ -7,7 +7,7 @@ import {
   type Session,
 } from "../../../shared/events.ts";
 import { PlayerError } from "../PlayerError.ts";
-import { type Player, type Room, type RoomManager, toRoomState } from "../rooms/RoomManager.ts";
+import { isHere, type Player, type Room, type RoomManager, toRoomState } from "../rooms/RoomManager.ts";
 import type { TableRunner } from "../tables/TableRunner.ts";
 import type { TableService } from "../tables/TableService.ts";
 import type { TournamentService } from "../tables/TournamentService.ts";
@@ -131,12 +131,21 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
     });
   });
 
+  socket.on("host:addBot", (ack) => {
+    reply(ack, () => {
+      const { room } = requireHost();
+      rooms.addBot(room);
+      broadcast(room);
+      return null;
+    });
+  });
+
   socket.on("host:start", (mode, ack) => {
     reply(ack, () => {
       const { room } = requireHost();
       if (isPlaying(room)) throw new PlayerError("A game is already running.");
 
-      const ready = room.players.filter((p) => p.socketId);
+      const ready = room.players.filter(isHere);
       if (mode === "tournament") {
         if (ready.length < MIN_TOURNAMENT) {
           throw new PlayerError(`A tournament needs ${MIN_TOURNAMENT} connected players.`);
