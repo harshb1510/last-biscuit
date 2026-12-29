@@ -20,6 +20,12 @@
       transform: scaleX(0);
     }
   }
+  --animate-fall: fall ease-in both;
+  @keyframes fall {
+    to {
+      transform: translate(2rem, 110dvh) rotate(540deg);
+    }
+  }
   --font-sans: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
 }
 

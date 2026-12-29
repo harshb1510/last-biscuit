@@ -69,7 +69,7 @@ To go further:
 ## Trade-offs, and what I'd do with more time
 
 - Rooms live in memory, so **a restart or deploy ends any games in progress**.
-- Next I'd add sound and vibration, a rematch button, and saved results for an office leaderboard.
+- Next I'd save results for an office leaderboard and let players change their name or avatar after joining.
 - I'd also run a proper load test and add basic monitoring.
 
 ## Run it locally

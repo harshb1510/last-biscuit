@@ -2,6 +2,7 @@ import { AVATARS, type Profile, type Session } from "../../shared/events.ts";
 
 const SESSION_KEY = "last-biscuit:session";
 const PROFILE_KEY = "last-biscuit:profile";
+const MUTED_KEY = "last-biscuit:muted";
 
 function read<T>(key: string): T | null {
   try {
@@ -26,4 +27,10 @@ export function loadProfile(): Profile {
 
 export function saveProfile(profile: Profile) {
   localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+}
+
+export const loadMuted = () => read<boolean>(MUTED_KEY) ?? false;
+
+export function saveMuted(muted: boolean) {
+  localStorage.setItem(MUTED_KEY, JSON.stringify(muted));
 }

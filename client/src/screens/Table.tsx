@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   type Biscuit,
   FLAVOURS,
   type Flavour,
+  isPlaying,
+  MAX_TABLE,
+  MIN_TABLE,
+  type RoomState,
   type TablePlayer,
   type TableState,
   type TournamentState,
@@ -12,8 +16,11 @@ import { ACTIONS, describe, FLAVOUR_STYLE, isAction } from "../biscuits.ts";
 import { commentary, nameIn } from "../commentary.ts";
 import { BiscuitIcon } from "../components/BiscuitIcon.tsx";
 import { Button } from "../components/Button.tsx";
+import { Confetti } from "../components/Confetti.tsx";
 import { EndGameButton } from "../components/EndGameButton.tsx";
 import { Sheet } from "../components/Sheet.tsx";
+import { SoundButton } from "../components/SoundButton.tsx";
+import { announceTurn, announceWin } from "../feedback.ts";
 import type { GameActions } from "../net/useRoom.ts";
 import { Duel } from "./Duel.tsx";
 
@@ -36,9 +43,28 @@ export function Table({ table, myId, game }: Props) {
   // Drops a choice that's no longer possible, for example if time ran out.
   const choice = choosing && playableIds.includes(choosing.id) ? choosing : null;
 
+  const iWon = table.winnerId === myId;
+  const turnStarts = myTurn && !table.winnerId ? table.turnNumber : null;
+  useEffect(() => {
+    if (turnStarts !== null) announceTurn();
+  }, [turnStarts]);
+  useEffect(() => {
+    if (iWon) announceWin();
+  }, [iWon]);
+
   if (table.winnerId) {
     const progress = tournamentProgress(room?.tournament ?? null, table, myId);
-    return <Result table={table} myId={myId} progress={progress} onClose={game.closeTable} />;
+    const onRematch = canRematch(room, myId) ? () => game.start("game") : null;
+    return (
+      <Result
+        table={table}
+        myId={myId}
+        progress={progress}
+        message={message}
+        onRematch={onRematch}
+        onClose={game.closeTable}
+      />
+    );
   }
 
   function play(biscuit: Biscuit, flavour: Flavour | null = null, targetId: string | null = null) {
@@ -180,6 +206,7 @@ export function Table({ table, myId, game }: Props) {
       )}
       {menuOpen && !duel && (
         <Sheet title="Menu" onCancel={() => setMenuOpen(false)}>
+          <SoundButton className="col-span-2" />
           <Button variant="secondary" className="col-span-2" disabled={!connected} onClick={game.leave}>
             Leave room
           </Button>
@@ -228,15 +255,19 @@ interface ResultProps {
   table: TableState;
   myId: string;
   progress: string;
+  message: string;
+  /** Null when this player can't start another game from here. */
+  onRematch: (() => void) | null;
   onClose: () => void;
 }
 
-function Result({ table, myId, progress, onClose }: ResultProps) {
+function Result({ table, myId, progress, message, onRematch, onClose }: ResultProps) {
   const winner = table.players.find(({ id }) => id === table.winnerId);
   const ranking = [...table.players].sort((a, b) => a.count - b.count);
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-6 text-center">
+      {table.winnerId === myId && <Confetti />}
       <p className="text-8xl">{winner?.avatar}</p>
       <h1 className="text-5xl font-black">
         {table.winnerId === myId ? "You win!" : `${winner?.name} wins`}
@@ -254,9 +285,24 @@ function Result({ table, myId, progress, onClose }: ResultProps) {
           </li>
         ))}
       </ol>
-      <Button onClick={onClose}>Back to the lobby</Button>
+      <div className="flex flex-col gap-3">
+        <p role="status" className="min-h-6 font-bold text-chai-dark">
+          {message}
+        </p>
+        {onRematch && <Button onClick={onRematch}>Play again</Button>}
+        <Button variant={onRematch ? "secondary" : "primary"} onClick={onClose}>
+          Back to the lobby
+        </Button>
+      </div>
     </main>
   );
+}
+
+/** The host can go straight into another game. Everyone still here joins it. */
+function canRematch(room: RoomState | null, myId: string) {
+  if (!room || room.hostId !== myId || room.tournament || isPlaying(room)) return false;
+  const here = room.players.filter(({ connected }) => connected).length;
+  return here >= MIN_TABLE && here <= MAX_TABLE;
 }
 
 /** What this result means for the tournament. Empty for a game outside one. */

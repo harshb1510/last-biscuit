@@ -1,4 +1,5 @@
 import type { PublicPlayer, TournamentState } from "../../../shared/events.ts";
+import { Confetti } from "./Confetti.tsx";
 
 interface Props {
   tournament: TournamentState;
@@ -22,6 +23,7 @@ export function TournamentBoard({ tournament, players, myId }: Props) {
     <section className="@container flex flex-col gap-5">
       {champion && (
         <div className="text-center">
+          <Confetti />
           <p className="text-7xl @3xl:text-9xl">{champion.avatar}</p>
           <h2 className="text-3xl font-black @3xl:text-6xl">
             {championId === myId ? "You're the champion!" : `${champion.name} is the champion!`}
