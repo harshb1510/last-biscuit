@@ -116,7 +116,7 @@ test("the last biscuit call becomes catchable after the head start", () => {
 test("a duel pauses the head start, because it covers the call button", () => {
   const { view } = tableWhere((t) => {
     const { duel, players } = t.viewFor("a");
-    return duel !== null && players.some(({ call }) => call === "due");
+    return players.some(({ id, call }) => call === "due" && duel?.playerIds.includes(id));
   });
   const due = view().players.find(({ call }) => call === "due")!.id;
   const callOf = () => view().players.find(({ id }) => id === due)?.call;

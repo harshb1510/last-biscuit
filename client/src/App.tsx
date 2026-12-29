@@ -25,6 +25,7 @@ export function App() {
         onKick={game.kick}
         onLeave={game.leave}
         onStart={game.start}
+        onReset={game.reset}
       />
     );
   } else if (session) {

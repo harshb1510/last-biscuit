@@ -1,8 +1,16 @@
-import { MAX_TABLE, MIN_TABLE, type Result, type Session } from "../../../shared/events.ts";
+import {
+  isPlaying,
+  MAX_TABLE,
+  MIN_TABLE,
+  MIN_TOURNAMENT,
+  type Result,
+  type Session,
+} from "../../../shared/events.ts";
 import { PlayerError } from "../PlayerError.ts";
 import type { Player, Room, RoomManager } from "../rooms/RoomManager.ts";
 import type { TableRunner } from "../tables/TableRunner.ts";
 import type { TableService } from "../tables/TableService.ts";
+import type { TournamentService } from "../tables/TournamentService.ts";
 import type { GameServer, GameSocket } from "./server.ts";
 import { parseJoin, parseMove, parseProfile, parseSession, parseTap } from "./validate.ts";
 
@@ -10,13 +18,16 @@ export interface Services {
   io: GameServer;
   rooms: RoomManager;
   tables: TableService;
+  tournaments: TournamentService;
+  /** How long a dropped player keeps their place in a game. */
+  awayLimitMs: number;
   /** Sends the room to everyone in it. */
   broadcast: (room: Room) => void;
 }
 
 /** Translates socket events into game calls, and the results back into events. */
 export function registerRoomHandlers(socket: GameSocket, services: Services) {
-  const { io, rooms, tables, broadcast } = services;
+  const { io, rooms, tables, tournaments, awayLimitMs, broadcast } = services;
 
   /** Looked up fresh each time, so a kicked or replaced connection has no power left. */
   const currentSeat = () => {
@@ -27,6 +38,12 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
   const requireSeat = () => {
     const seat = currentSeat();
     if (!seat) throw new PlayerError("You're not in a room.");
+    return seat;
+  };
+
+  const requireHost = () => {
+    const seat = requireSeat();
+    if (seat.room.hostId !== seat.player.id) throw new PlayerError("Only the host can do that.");
     return seat;
   };
 
@@ -100,16 +117,34 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
     });
   });
 
-  socket.on("host:start", (ack) => {
+  socket.on("host:start", (mode, ack) => {
     reply(ack, () => {
-      const { room, player } = requireSeat();
-      if (room.hostId !== player.id) throw new PlayerError("Only the host can start.");
-      if (room.tables.length > 0) throw new PlayerError("A game is already running.");
+      const { room } = requireHost();
+      if (isPlaying(room)) throw new PlayerError("A game is already running.");
 
       const ready = room.players.filter((p) => p.socketId);
+      if (mode === "tournament") {
+        if (ready.length < MIN_TOURNAMENT) {
+          throw new PlayerError(`A tournament needs ${MIN_TOURNAMENT} connected players.`);
+        }
+        tournaments.start(room, ready);
+        return null;
+      }
       if (ready.length < MIN_TABLE) throw new PlayerError("You need two connected players.");
       if (ready.length > MAX_TABLE) throw new PlayerError(`One table seats up to ${MAX_TABLE}.`);
+      room.tournament = null;
       tables.start(room, ready);
+      broadcast(room);
+      return null;
+    });
+  });
+
+  socket.on("host:reset", (ack) => {
+    reply(ack, () => {
+      const { room } = requireHost();
+      room.tournament = null;
+      tables.stopAll(room);
+      broadcast(room);
       return null;
     });
   });
@@ -141,9 +176,21 @@ export function registerRoomHandlers(socket: GameSocket, services: Services) {
   socket.on("disconnect", () => {
     const seat = currentSeat();
     if (!seat) return;
-    rooms.disconnect(seat.room, seat.player);
-    tables.connectionChanged(seat.room, seat.player.id);
-    broadcast(seat.room);
+    const { room, player } = seat;
+    rooms.disconnect(room, player);
+    tables.connectionChanged(room, player.id);
+    broadcast(room);
+
+    // Gone too long: they forfeit their game but stay in the room.
+    const { offlineSince } = player;
+    const giveUp = () => {
+      // A different time means they came back, even if they've dropped again since.
+      if (player.offlineSince !== offlineSince) return;
+      tables.leave(room, player.id);
+      rooms.replaceAbsentHost(room);
+      broadcast(room);
+    };
+    setTimeout(giveUp, awayLimitMs).unref();
   });
 }
 

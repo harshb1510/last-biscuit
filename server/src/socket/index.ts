@@ -1,11 +1,18 @@
 import { type Room, type RoomManager, toRoomState } from "../rooms/RoomManager.ts";
 import { TableService } from "../tables/TableService.ts";
+import { TournamentService } from "../tables/TournamentService.ts";
 import { LatencyTracker } from "./latency.ts";
 import { registerRoomHandlers } from "./roomHandlers.ts";
 import type { GameServer } from "./server.ts";
 
+export interface Timings {
+  /** How long a dropped player keeps their place in a game. */
+  awayLimitMs: number;
+  roundBreakMs: number;
+}
+
 /** Connects the game to Socket.IO. Nothing outside this folder touches a socket. */
-export function registerSockets(io: GameServer, rooms: RoomManager) {
+export function registerSockets(io: GameServer, rooms: RoomManager, timings: Timings) {
   const latency = new LatencyTracker();
 
   const broadcast = (room: Room) => {
@@ -17,9 +24,17 @@ export function registerSockets(io: GameServer, rooms: RoomManager) {
     sendTable: (socketId, table) => io.to(socketId).emit("table:state", table),
     roomChanged: broadcast,
   });
+  const tournaments = new TournamentService({ tables, roomChanged: broadcast, ...timings });
 
   io.on("connection", (socket) => {
     latency.track(socket);
-    registerRoomHandlers(socket, { io, rooms, tables, broadcast });
+    registerRoomHandlers(socket, {
+      io,
+      rooms,
+      tables,
+      tournaments,
+      awayLimitMs: timings.awayLimitMs,
+      broadcast,
+    });
   });
 }

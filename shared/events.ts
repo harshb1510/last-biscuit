@@ -40,6 +40,8 @@ export interface Biscuit {
 
 export const MIN_TABLE = 2;
 export const MAX_TABLE = 6;
+/** Fewer than this can't fill two tables. */
+export const MIN_TOURNAMENT = 2 * MIN_TABLE;
 export const TURN_MS = 20_000;
 
 /** A game in progress, as shown to people who aren't at that table. */
@@ -48,11 +50,34 @@ export interface TableSummary {
   playerIds: string[];
 }
 
+export interface TournamentTable {
+  id: string;
+  /** Everyone who started at this table, including anyone who has left since. */
+  playerIds: string[];
+  winnerId: string | null;
+}
+
+export interface TournamentState {
+  /** Oldest first. A round with a single table is the final. */
+  rounds: TournamentTable[][];
+  championId: string | null;
+}
+
+export type GameMode = "game" | "tournament";
+
 export interface RoomState {
   code: string;
   hostId: string;
   players: PublicPlayer[];
+  /** Tables being played right now. */
   tables: TableSummary[];
+  /** The current tournament, or the last one until something new starts. */
+  tournament: TournamentState | null;
+}
+
+/** Also true in the break between two tournament rounds, when no table is running. */
+export function isPlaying({ tables, tournament }: Pick<RoomState, "tables" | "tournament">) {
+  return tables.length > 0 || (tournament !== null && tournament.championId === null);
 }
 
 export type RoundReason = "fastest" | "early" | "timeout";
@@ -165,7 +190,9 @@ export interface ClientToServerEvents {
   "room:resume": (session: Session, ack: Ack<Session>) => void;
   "room:leave": (ack: Ack<null>) => void;
   "host:kick": (playerId: string, ack: Ack<null>) => void;
-  "host:start": (ack: Ack<null>) => void;
+  "host:start": (mode: GameMode, ack: Ack<null>) => void;
+  /** Stops whatever is being played and brings everyone back to the lobby. */
+  "host:reset": (ack: Ack<null>) => void;
   "table:play": (move: Move, ack: Ack<null>) => void;
   "table:draw": (ack: Ack<null>) => void;
   /** Keep the biscuit just drawn instead of playing it. */

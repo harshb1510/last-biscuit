@@ -2,9 +2,11 @@ import type { TableState } from "../../../shared/events.ts";
 import type { Player, Room } from "../rooms/RoomManager.ts";
 import { TableRunner } from "./TableRunner.ts";
 
+type OnWin = (tableId: string, winnerId: string) => void;
+
 interface Hooks {
   roundTrip: (socketId: string) => number;
-  sendTable: (socketId: string, table: TableState) => void;
+  sendTable: (socketId: string, table: TableState | null) => void;
   roomChanged: (room: Room) => void;
 }
 
@@ -20,7 +22,8 @@ export class TableService {
     this.#hooks = hooks;
   }
 
-  start(room: Room, players: Player[]) {
+  /** Returns the table's id. The caller tells the room, once it has set up everything. */
+  start(room: Room, players: Player[], onWin?: OnWin): string {
     // Looked up every time: a reconnected player has a new socket.
     const socketOf = (playerId: string) =>
       room.players.find((player) => player.id === playerId)?.socketId ?? null;
@@ -38,14 +41,24 @@ export class TableService {
           const socketId = socketOf(playerId);
           if (socketId) this.#hooks.sendTable(socketId, table.viewFor(playerId));
         }
-        if (table.winnerId) this.#finish(room, table, table.winnerId);
+        if (table.winnerId) this.#finish(room, table, table.winnerId, onWin);
       },
     });
 
     this.#runners.set(runner.id, runner);
     room.tables.push({ id: runner.id, playerIds: runner.playerIds });
-    this.#hooks.roomChanged(room);
     runner.start();
+    return runner.id;
+  }
+
+  /** Stops every table in the room, with no winners. */
+  stopAll(room: Room) {
+    for (const table of room.tables) {
+      this.#runners.get(table.id)?.stop();
+      this.#runners.delete(table.id);
+    }
+    room.tables = [];
+    for (const { socketId } of room.players) if (socketId) this.#hooks.sendTable(socketId, null);
   }
 
   tableOf(room: Room, playerId: string): TableRunner | null {
@@ -69,11 +82,12 @@ export class TableService {
     runner.leave(playerId);
   }
 
-  #finish(room: Room, table: TableRunner, winnerId: string) {
+  #finish(room: Room, table: TableRunner, winnerId: string, onWin?: OnWin) {
     this.#runners.delete(table.id);
     room.tables = room.tables.filter(({ id }) => id !== table.id);
     const winner = room.players.find(({ id }) => id === winnerId);
     if (winner) winner.wins += 1;
+    onWin?.(table.id, winnerId);
     this.#hooks.roomChanged(room);
   }
 }

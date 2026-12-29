@@ -108,3 +108,15 @@ describe("clean-up", () => {
     expect(() => rooms.join(room.code, meera, "s3")).toThrow("no room");
   });
 });
+
+test("an absent host hands over to someone who is here, a present one doesn't", () => {
+  const { room, player: host } = rooms.create(asha, "s1");
+  const { player: away } = rooms.join(room.code, ravi, "s2");
+  const { player: here } = rooms.join(room.code, meera, "s3");
+  rooms.disconnect(room, away);
+  rooms.replaceAbsentHost(room);
+  expect(room.hostId).toBe(host.id);
+  rooms.disconnect(room, host);
+  rooms.replaceAbsentHost(room);
+  expect(room.hostId).toBe(here.id);
+});

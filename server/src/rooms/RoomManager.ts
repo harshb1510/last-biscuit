@@ -1,5 +1,11 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { CODE_LENGTH, type Profile, type RoomState, type TableSummary } from "../../../shared/events.ts";
+import {
+  CODE_LENGTH,
+  type Profile,
+  type RoomState,
+  type TableSummary,
+  type TournamentState,
+} from "../../../shared/events.ts";
 import { PlayerError } from "../PlayerError.ts";
 
 /** Consonants only: no O/0 or I/1 mix-ups, and no accidental words. */
@@ -13,6 +19,8 @@ export interface Player extends Profile {
   token: string;
   /** The connection currently holding this seat, or null while offline. */
   socketId: string | null;
+  /** When the connection dropped, or null while online. */
+  offlineSince: number | null;
   wins: number;
 }
 
@@ -22,6 +30,7 @@ export interface Room {
   hostId: string;
   players: Player[];
   tables: TableSummary[];
+  tournament: TournamentState | null;
   /** When the last connected player dropped, or null if anyone is here. */
   emptySince: number | null;
 }
@@ -37,6 +46,7 @@ export class RoomManager {
       hostId: player.id,
       players: [player],
       tables: [],
+      tournament: null,
       emptySince: null,
     };
     this.#rooms.set(room.code, room);
@@ -69,6 +79,7 @@ export class RoomManager {
 
     const replacedSocketId = player.socketId === socketId ? null : player.socketId;
     player.socketId = socketId;
+    player.offlineSince = null;
     room.emptySince = null;
     return { room, player, replacedSocketId };
   }
@@ -106,7 +117,15 @@ export class RoomManager {
   /** The connection dropped. The seat stays, so the player can resume it. */
   disconnect(room: Room, player: Player) {
     player.socketId = null;
+    player.offlineSince = Date.now();
     markIfEmpty(room);
+  }
+
+  /** Only a host can start games, so an absent one passes the role to someone who is here. */
+  replaceAbsentHost(room: Room) {
+    const host = room.players.find(({ id }) => id === room.hostId);
+    const nextHost = room.players.find(({ socketId }) => socketId !== null);
+    if (host?.socketId === null && nextHost) room.hostId = nextHost.id;
   }
 
   /** Forgets rooms that everyone has abandoned, so memory can't grow forever. */
@@ -133,6 +152,7 @@ export function toRoomState(room: Room): RoomState {
     code: room.code,
     hostId: room.hostId,
     tables: room.tables,
+    tournament: room.tournament,
     players: room.players.map(({ id, name, avatar, socketId, wins }) => ({
       id,
       name,
@@ -144,7 +164,7 @@ export function toRoomState(room: Room): RoomState {
 }
 
 function newPlayer(profile: Profile, socketId: string): Player {
-  return { ...profile, id: randomUUID(), token: randomUUID(), socketId, wins: 0 };
+  return { ...profile, id: randomUUID(), token: randomUUID(), socketId, offlineSince: null, wins: 0 };
 }
 
 function markIfEmpty(room: Room) {

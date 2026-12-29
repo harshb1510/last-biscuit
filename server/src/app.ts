@@ -2,17 +2,18 @@ import { createServer } from "node:http";
 import path from "node:path";
 import express from "express";
 import { RoomManager } from "./rooms/RoomManager.ts";
-import { registerSockets } from "./socket/index.ts";
+import { registerSockets, type Timings } from "./socket/index.ts";
 import { createSocketServer } from "./socket/server.ts";
 
 const CLIENT_DIST = path.resolve(import.meta.dirname, "../../client/dist");
 const SWEEP_EVERY_MS = 60_000;
+const TIMINGS: Timings = { awayLimitMs: 60_000, roundBreakMs: 8_000 };
 
 /**
  * Builds the whole server without listening on a port, so tests can start
- * their own isolated copy.
+ * their own isolated copy, with shorter waits.
  */
-export function createGameServer() {
+export function createGameServer(timings = TIMINGS) {
   const app = express();
 
   // Used by the hosting platform to check the service is alive.
@@ -33,7 +34,7 @@ export function createGameServer() {
   const httpServer = createServer(app);
   const io = createSocketServer(httpServer);
   const rooms = new RoomManager();
-  registerSockets(io, rooms);
+  registerSockets(io, rooms, timings);
 
   // unref: this timer alone shouldn't keep the process running.
   setInterval(() => rooms.sweep(), SWEEP_EVERY_MS).unref();

@@ -131,7 +131,7 @@ export class TableRunner {
     this.#game = next;
     if (!next.duel) this.#duel = null;
 
-    if (next.winnerId) this.#stopTimers();
+    if (next.winnerId) this.stop();
     else if (next.duel && !before.duel) this.#startDuel(next.duel.from, next.duel.to);
     else if (next.turnNumber !== before.turnNumber) this.#startTurn();
 
@@ -223,9 +223,12 @@ export class TableRunner {
     this.#stepTimer = setTimeout(action, Math.max(0, Math.ceil(ms)));
   }
 
-  #stopTimers() {
+  /** Stops the clock for good. Called alone, it abandons the game without a winner. */
+  stop() {
     clearTimeout(this.#stepTimer);
     clearTimeout(this.#limitTimer);
+    this.#callTimers.forEach((timer) => clearTimeout(timer));
+    this.#callTimers.clear();
   }
 }
 

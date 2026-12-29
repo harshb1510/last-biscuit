@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   EndReason,
+  GameMode,
   Move,
   Profile,
   Result,
@@ -146,8 +147,11 @@ export function useRoom() {
     async kick(playerId: string) {
       await send(request().emitWithAck("host:kick", playerId));
     },
-    async start() {
-      await send(request().emitWithAck("host:start"));
+    async start(mode: GameMode) {
+      await send(request().emitWithAck("host:start", mode));
+    },
+    async reset() {
+      await send(request().emitWithAck("host:reset"));
     },
     async play(move: Move) {
       await send(request().emitWithAck("table:play", move));

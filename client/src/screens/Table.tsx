@@ -6,11 +6,13 @@ import {
   type TableEvent,
   type TablePlayer,
   type TableState,
+  type TournamentState,
   TURN_MS,
 } from "../../../shared/events.ts";
 import { ACTIONS, describe, FLAVOUR_STYLE, isAction } from "../biscuits.ts";
 import { BiscuitIcon } from "../components/BiscuitIcon.tsx";
 import { Button } from "../components/Button.tsx";
+import { EndGameButton } from "../components/EndGameButton.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import type { GameActions } from "../net/useRoom.ts";
 import { Duel } from "./Duel.tsx";
@@ -24,6 +26,7 @@ interface Props {
 export function Table({ table, myId, game }: Props) {
   // A wild or duel biscuit that still needs a choice before it can be played.
   const [choosing, setChoosing] = useState<Biscuit | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const { players, hand, playableIds, drawnId, top, turnId, duel } = table;
   const { connected, message, room } = game;
@@ -33,7 +36,10 @@ export function Table({ table, myId, game }: Props) {
   // Drops a choice that's no longer possible, for example if time ran out.
   const choice = choosing && playableIds.includes(choosing.id) ? choosing : null;
 
-  if (table.winnerId) return <Result table={table} myId={myId} onClose={game.closeTable} />;
+  if (table.winnerId) {
+    const progress = tournamentProgress(room?.tournament ?? null, table, myId);
+    return <Result table={table} myId={myId} progress={progress} onClose={game.closeTable} />;
+  }
 
   function play(biscuit: Biscuit, flavour: Flavour | null = null, targetId: string | null = null) {
     setChoosing(null);
@@ -50,7 +56,14 @@ export function Table({ table, myId, game }: Props) {
 
   return (
     <main className="mx-auto flex h-dvh max-w-md flex-col">
-      <ul className="flex justify-around gap-1 px-2 pt-4">
+      <button
+        type="button"
+        onClick={() => setMenuOpen(true)}
+        className="min-h-11 self-end px-4 font-bold underline underline-offset-4"
+      >
+        Menu
+      </button>
+      <ul className="flex justify-around gap-1 px-2">
         {rivals.map((rival) => (
           <Rival
             key={rival.id}
@@ -165,6 +178,16 @@ export function Table({ table, myId, game }: Props) {
           ))}
         </Sheet>
       )}
+      {menuOpen && !duel && (
+        <Sheet title="Menu" onCancel={() => setMenuOpen(false)}>
+          <Button variant="secondary" className="col-span-2" disabled={!connected} onClick={game.leave}>
+            Leave room
+          </Button>
+          {room?.hostId === myId && (
+            <EndGameButton className="col-span-2" disabled={!connected} onEnd={game.reset} />
+          )}
+        </Sheet>
+      )}
       {duel && <Duel key={duel.id} duel={duel} players={players} myId={myId} onTap={game.tap} />}
     </main>
   );
@@ -204,10 +227,11 @@ function Rival({ player, isTurn, offline, onCatch }: RivalProps) {
 interface ResultProps {
   table: TableState;
   myId: string;
+  progress: string;
   onClose: () => void;
 }
 
-function Result({ table, myId, onClose }: ResultProps) {
+function Result({ table, myId, progress, onClose }: ResultProps) {
   const winner = table.players.find(({ id }) => id === table.winnerId);
   const ranking = [...table.players].sort((a, b) => a.count - b.count);
 
@@ -217,6 +241,7 @@ function Result({ table, myId, onClose }: ResultProps) {
       <h1 className="text-5xl font-black">
         {table.winnerId === myId ? "You win!" : `${winner?.name} wins`}
       </h1>
+      {progress && <p className="text-xl font-bold">{progress}</p>}
       <ol className="divide-y-2 divide-ink/10 text-left text-lg">
         {ranking.map((player) => (
           <li key={player.id} className="flex justify-between gap-4 py-3">
@@ -232,6 +257,16 @@ function Result({ table, myId, onClose }: ResultProps) {
       <Button onClick={onClose}>Back to the lobby</Button>
     </main>
   );
+}
+
+/** What this result means for the tournament. Empty for a game outside one. */
+function tournamentProgress(tournament: TournamentState | null, table: TableState, myId: string) {
+  const round = tournament?.rounds.find((tables) => tables.some(({ id }) => id === table.id));
+  if (!round) return "";
+  const iWon = table.winnerId === myId;
+  if (round.length === 1) return iWon ? "You're the champion!" : "They're the champion!";
+  if (!iWon) return "You're out, but you can follow the rest from the lobby.";
+  return "You're through! The next round starts when every table is done.";
 }
 
 /** Rivals in the order they sit after me, so the row matches the order of play. */

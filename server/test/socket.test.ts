@@ -21,7 +21,7 @@ let clients: Client[];
 
 beforeEach(async () => {
   clients = [];
-  server = createGameServer();
+  server = createGameServer({ awayLimitMs: 300, roundBreakMs: 50 });
   // Port 0 asks the OS for any free port.
   await new Promise<void>((resolve) => server.httpServer.listen(0, resolve));
 });
@@ -103,11 +103,11 @@ test("a game reaches both phones, hides hands, survives a refresh and ends when 
   const guest = phone();
   const { roomCode, playerId } = unwrap(await host.emitWithAck("room:create", asha));
   const session = unwrap(await guest.emitWithAck("room:join", { code: roomCode, profile: ravi }));
-  expect(await guest.emitWithAck("host:start")).toMatchObject({ ok: false });
+  expect(await guest.emitWithAck("host:start", "game")).toMatchObject({ ok: false });
 
   const hostSees = tableWhere(host, () => true);
   const guestSees = tableWhere(guest, () => true);
-  unwrap(await host.emitWithAck("host:start"));
+  unwrap(await host.emitWithAck("host:start", "game"));
   const hostView = await hostSees;
   const guestView = await guestSees;
 
@@ -138,10 +138,80 @@ test("an illegal move is refused with a reason", async () => {
   const { roomCode } = unwrap(await host.emitWithAck("room:create", asha));
   unwrap(await guest.emitWithAck("room:join", { code: roomCode, profile: ravi }));
   const hostSees = tableWhere(host, () => true);
-  unwrap(await host.emitWithAck("host:start"));
+  unwrap(await host.emitWithAck("host:start", "game"));
   const { turnId, players } = await hostSees;
 
   const waiting = turnId === players[0]!.id ? guest : host;
   expect(await waiting.emitWithAck("table:draw")).toEqual({ ok: false, error: "It's not your turn." });
   expect(await waiting.emitWithAck("table:play", null as never)).toMatchObject({ ok: false });
+});
+
+/** Seats this many players in one room. The first is the host. */
+async function seat(count: number) {
+  const host = phone();
+  const { roomCode, playerId } = unwrap(await host.emitWithAck("room:create", asha));
+  const seats = [{ client: host, playerId }];
+  for (let i = 1; i < count; i++) {
+    const client = phone();
+    const profile = { name: `Player ${i}`, avatar: "🦊" };
+    const joined = unwrap(await client.emitWithAck("room:join", { code: roomCode, profile }));
+    seats.push({ client, playerId: joined.playerId });
+  }
+  return seats;
+}
+
+test("a tournament of 7 goes from two tables to a final to a champion", async () => {
+  const seats = await seat(7);
+  const host = seats[0]!.client;
+  const clientOf = (id: string) => seats.find(({ playerId }) => playerId === id)!.client;
+  expect(await host.emitWithAck("host:start", "game")).toMatchObject({ ok: false });
+
+  const begun = stateWhere(host, (room) => room.tournament?.rounds.length === 1);
+  unwrap(await host.emitWithAck("host:start", "tournament"));
+  const tables = (await begun).tables;
+  expect(tables.map(({ playerIds }) => playerIds.length).sort()).toEqual([3, 4]);
+
+  // Everyone but one player leaves each table. The host stays to watch the room.
+  const finalBegun = stateWhere(host, (room) => room.tournament?.rounds.length === 2);
+  const survivors = tables.map(({ playerIds }) => {
+    return playerIds.find((id) => id === seats[0]!.playerId) ?? playerIds[0]!;
+  });
+  for (const id of tables.flatMap(({ playerIds }) => playerIds)) {
+    if (!survivors.includes(id)) unwrap(await clientOf(id).emitWithAck("room:leave"));
+  }
+  const final = (await finalBegun).tournament!.rounds[1]!;
+  expect(final).toHaveLength(1);
+  expect([...final[0]!.playerIds].sort()).toEqual([...survivors].sort());
+
+  const crowned = stateWhere(host, (room) => room.tournament?.championId === seats[0]!.playerId);
+  const other = survivors.find((id) => id !== seats[0]!.playerId)!;
+  unwrap(await clientOf(other).emitWithAck("room:leave"));
+  expect((await crowned).tables).toEqual([]);
+});
+
+test("a player who stays away forfeits, and an absent host is replaced", async () => {
+  const [host, guest] = await seat(2);
+  unwrap(await host!.client.emitWithAck("host:start", "game"));
+  const won = tableWhere(guest!.client, (table) => table.winnerId === guest!.playerId);
+  const promoted = stateWhere(guest!.client, (room) => room.hostId === guest!.playerId);
+  host!.client.disconnect();
+  await won;
+  expect((await promoted).players).toHaveLength(2);
+});
+
+test("only the host can reset, which clears every table", async () => {
+  const seats = await seat(4);
+  const [host, guest] = seats;
+  unwrap(await host!.client.emitWithAck("host:start", "tournament"));
+  expect(await guest!.client.emitWithAck("host:reset")).toMatchObject({ ok: false });
+
+  const tableGone = new Promise<void>((resolve) => {
+    guest!.client.on("table:state", (table) => {
+      if (table === null) resolve();
+    });
+  });
+  const cleared = stateWhere(host!.client, (room) => room.tables.length === 0 && !room.tournament);
+  unwrap(await host!.client.emitWithAck("host:reset"));
+  await Promise.all([tableGone, cleared]);
+  unwrap(await host!.client.emitWithAck("host:start", "game"));
 });
