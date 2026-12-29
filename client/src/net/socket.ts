@@ -1,0 +1,14 @@
+import { io, type Socket } from "socket.io-client";
+import type { ClientToServerEvents, ServerToClientEvents } from "../../../shared/events.ts";
+
+/**
+ * One socket for the whole app. It lives outside React so re-renders can
+ * never open a second connection. With no URL it connects to the origin that
+ * served the page, which is right in dev (through Vite) and in production.
+ *
+ * It connects from useConnection, once the listeners are attached, so the
+ * first message can't be missed.
+ */
+export const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
+  autoConnect: false,
+});

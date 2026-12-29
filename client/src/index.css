@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+/* Each token becomes a set of utilities: bg-cream, text-ink, border-chai... */
+@theme {
+  --color-cream: #fff3dc;
+  --color-ink: #2b1a12;
+  --color-chai: #c8652a;
+  --color-leaf: #2f7d4f;
+  --font-sans: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-cream);
+  color: var(--color-ink);
+  /* Removes the double-tap zoom gesture, which would delay or swallow taps. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
